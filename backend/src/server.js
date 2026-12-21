@@ -1279,19 +1279,33 @@ app.put(
    CATEGORIES (CUSTOMER + CASHIER MANAGEMENT)
 ========================================================= */
 
-// Persistent metadata store for category fields (icon, slug, status, sortOrder)
-const CATEGORY_META_FILE = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  'data',
-  'categories_meta.json'
-);
+const __serverDirname = path.dirname(fileURLToPath(import.meta.url));
 
+function getBundledDataFile(filename) {
+  return path.join(__serverDirname, 'data', filename);
+}
+
+function getWritableDataFile(filename) {
+  if (process.env.VERCEL) {
+    return path.join('/tmp', 'dapoersari-data', filename);
+  }
+  return getBundledDataFile(filename);
+}
+
+function getReadableDataFile(filename) {
+  const writable = getWritableDataFile(filename);
+  if (fs.existsSync(writable)) return writable;
+  return getBundledDataFile(filename);
+}
+
+// Persistent metadata store for category fields (icon, slug, status, sortOrder)
 const categoryMetaStore = new Map();
 
 function loadCategoryMetaFromFile() {
   try {
-    if (fs.existsSync(CATEGORY_META_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(CATEGORY_META_FILE, 'utf8'));
+    const filePath = getReadableDataFile('categories_meta.json');
+    if (fs.existsSync(filePath)) {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
       Object.entries(parsed || {}).forEach(([k, v]) => {
         categoryMetaStore.set(Number(k), v);
       });
@@ -1303,7 +1317,8 @@ function loadCategoryMetaFromFile() {
 
 function saveCategoryMetaToFile() {
   try {
-    const dir = path.dirname(CATEGORY_META_FILE);
+    const filePath = getWritableDataFile('categories_meta.json');
+    const dir = path.dirname(filePath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
@@ -1311,7 +1326,7 @@ function saveCategoryMetaToFile() {
     categoryMetaStore.forEach((v, k) => {
       obj[k] = v;
     });
-    fs.writeFileSync(CATEGORY_META_FILE, JSON.stringify(obj, null, 2), 'utf8');
+    fs.writeFileSync(filePath, JSON.stringify(obj, null, 2), 'utf8');
   } catch (err) {
     console.error('Gagal menyimpan categories_meta.json:', err.message);
   }
@@ -1620,14 +1635,11 @@ app.delete(
    VARIATION GROUPS & OPTIONS (CUSTOMER + CASHIER)
 ========================================================= */
 
-const __currentFilename = fileURLToPath(import.meta.url);
-const __currentDirname = path.dirname(__currentFilename);
-const VARIATIONS_FILE = path.join(__currentDirname, 'data', 'variations.json');
-
 function loadVariationsFromFile() {
   try {
-    if (fs.existsSync(VARIATIONS_FILE)) {
-      const content = fs.readFileSync(VARIATIONS_FILE, 'utf8');
+    const filePath = getReadableDataFile('variations.json');
+    if (fs.existsSync(filePath)) {
+      const content = fs.readFileSync(filePath, 'utf8');
       const parsed = JSON.parse(content);
       if (Array.isArray(parsed) && parsed.length > 0) {
         return parsed;
@@ -1704,11 +1716,12 @@ function loadVariationsFromFile() {
 
 function saveVariationsToFile(data) {
   try {
-    const dir = path.dirname(VARIATIONS_FILE);
+    const filePath = getWritableDataFile('variations.json');
+    const dir = path.dirname(filePath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(VARIATIONS_FILE, JSON.stringify(data, null, 2), 'utf8');
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
   } catch (err) {
     console.error('Gagal menyimpan variations.json:', err.message);
   }
@@ -3990,16 +4003,11 @@ app.get(
    LIKES, REVIEWS & RECOMMENDATIONS
 ========================================================= */
 
-const ENGAGEMENT_FILE = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  'data',
-  'engagement.json'
-);
-
 function loadEngagementFallback() {
   try {
-    if (fs.existsSync(ENGAGEMENT_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(ENGAGEMENT_FILE, 'utf8'));
+    const filePath = getReadableDataFile('engagement.json');
+    if (fs.existsSync(filePath)) {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
       return {
         likes: Array.isArray(parsed.likes) ? parsed.likes : [],
         storeReviews: Array.isArray(parsed.storeReviews) ? parsed.storeReviews : [],
@@ -4014,11 +4022,12 @@ function loadEngagementFallback() {
 
 function saveEngagementFallback(data) {
   try {
-    const dir = path.dirname(ENGAGEMENT_FILE);
+    const filePath = getWritableDataFile('engagement.json');
+    const dir = path.dirname(filePath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(ENGAGEMENT_FILE, JSON.stringify(data, null, 2), 'utf8');
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
   } catch (err) {
     console.error('Gagal menyimpan engagement.json:', err.message);
   }
@@ -4543,13 +4552,15 @@ app.use(
    SERVER
 ========================================================= */
 
-app.listen(
-  PORT,
-  () => {
+if (!process.env.VERCEL) {
+  app.listen(
+    PORT,
+    () => {
+      console.log(
+        `Project 1 backend http://localhost:${PORT}`
+      );
+    }
+  );
+}
 
-    console.log(
-      `Project 1 backend http://localhost:${PORT}`
-    );
-
-  }
-);
+export default app;
