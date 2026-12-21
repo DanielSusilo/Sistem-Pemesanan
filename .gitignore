@@ -2,17 +2,18 @@
 node_modules/
 **/node_modules/
 
+# Build outputs
+dist/
+**/dist/
+
 # Environment variables & secrets
 .env
 .env.*
-**/.env
-**/.env.*
+!.env.example
 
-# Build outputs
-dist/
-frontend/dist/
-
-# Logs & OS
+# Cache, coverage & logs
+.vite/
+coverage/
 *.log
 .DS_Store
 Thumbs.db
