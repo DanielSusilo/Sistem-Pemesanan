@@ -1,0 +1,434 @@
+import React, { useState, useEffect } from 'react';
+import { MapPin, Minus, Plus, Search, Trash2, WalletCards } from 'lucide-react';
+import { PageHeader } from '../../components/shared/PageHeader.jsx';
+import { VariationModal, CustomizationSummary } from '../../VariationModal.jsx';
+import { money } from '../../utils/formatCurrency.js';
+export function ManualOrder({
+  api,
+  show
+}) {
+  const [menu, setMenu] = useState([]);
+  const [cart, setCart] = useState({});
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [orderNotes, setOrderNotes] = useState('');
+  const [salesChannel, setSalesChannel] = useState('offline');
+  const [method, setMethod] = useState('cash');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api('/cashier/menu')
+      .then((data) => setMenu(data || []))
+      .catch((e) => show(e.message, 'error'));
+  }, []);
+
+  const add = (item, delta) => {
+    setCart((current) => {
+      const existing =
+        current[item.id] || {
+          quantity: 0,
+          spiceLevel: 'sedang'
+        };
+
+      const quantity = Math.max(
+        0,
+        Number(existing.quantity || 0) +
+          delta
+      );
+
+      const next = {
+        ...current
+      };
+
+      if (!quantity) {
+        delete next[item.id];
+      } else {
+        next[item.id] = {
+          ...existing,
+          quantity
+        };
+      }
+
+      return next;
+    });
+  };
+
+  const updateSpice = (
+    id,
+    value
+  ) => {
+    setCart((current) => ({
+      ...current,
+      [id]: {
+        ...(current[id] || {
+          quantity: 1
+        }),
+        spiceLevel: value
+      }
+    }));
+  };
+
+  const entries =
+    Object.entries(cart)
+      .map(([id, item]) => ({
+        m: menu.find(
+          (x) => x.id === Number(id)
+        ),
+        q: Number(
+          item?.quantity || 0
+        ),
+        spiceLevel:
+          item?.spiceLevel || 'sedang'
+      }))
+      .filter(
+        (x) => x.m && x.q > 0
+      );
+
+  const total = entries.reduce(
+    (sum, item) =>
+      sum +
+      Number(item.m.price) *
+        item.q,
+    0
+  );
+
+  const save = async () => {
+    if (!entries.length) {
+      show(
+        'Tambahkan minimal satu menu.',
+        'error'
+      );
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const result = await api(
+        '/cashier/orders',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            customerName:
+              name ||
+              'Pelanggan Offline',
+            customerPhone:
+              phone || null,
+            orderNotes:
+              orderNotes.trim() || null,
+            salesChannel,
+            paymentMethod: method,
+            paymentStatus: 'paid',
+            items: entries.map((item) => {
+              const isAyamGeprek =
+                item.m.categories?.name ===
+                'Ayam Geprek';
+
+              return {
+                menuId: item.m.id,
+                quantity: item.q,
+                spiceLevel:
+                  isAyamGeprek
+                    ? item.spiceLevel
+                    : 'sedang'
+              };
+            })
+          })
+        }
+      );
+
+      show(
+        `Transaksi ${result.order_code} berhasil disimpan.`
+      );
+
+      setCart({});
+      setName('');
+      setPhone('');
+      setOrderNotes('');
+      setSalesChannel('offline');
+      setMethod('cash');
+    } catch (error) {
+      show(
+        error.message,
+        'error'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col p-6 gap-6">
+      <PageHeader
+        eyebrow="OFFLINE TRANSACTION"
+        title="Input Manual Kasir"
+        description="Input pesanan langsung seperti transaksi kasir offline."
+      />
+
+      <div className="manual-grid">
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <span className="eyebrow">
+                QUICK MENU
+              </span>
+              <h3>Pilih Menu</h3>
+            </div>
+          </div>
+
+          <div className="manual-menu">
+            {menu
+              .filter((m) => m.is_active)
+              .map((m) => (
+                <button
+                  type="button"
+                  key={m.id}
+                  className="manual-card"
+                  onClick={() =>
+                    add(m, 1)
+                  }
+                >
+                  <div>
+                    {m.image_url ? (
+                      <img
+                        src={m.image_url}
+                        alt={m.name}
+                      />
+                    ) : (
+                      '🍗'
+                    )}
+                  </div>
+                  <b>{m.name}</b>
+                  <span>
+                    {money(m.price)}
+                  </span>
+                </button>
+              ))}
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <span className="eyebrow">
+                MANUAL ORDER
+              </span>
+              <h3>Ringkasan Pesanan</h3>
+            </div>
+          </div>
+
+          <div className="form-stack">
+            <label>
+              Nama Pelanggan
+              <input
+                value={name}
+                onChange={(e) =>
+                  setName(
+                    e.target.value
+                  )
+                }
+                placeholder="Pelanggan Offline"
+              />
+            </label>
+
+            <label>
+              Telepon
+              <input
+                value={phone}
+                onChange={(e) =>
+                  setPhone(
+                    e.target.value
+                  )
+                }
+                placeholder="08xxxxxxxxxx"
+              />
+            </label>
+
+            <div className="manual-items">
+              {entries.map((item) => {
+                const isAyamGeprek =
+                  item.m.categories?.name ===
+                  'Ayam Geprek';
+
+                return (
+                  <div
+                    className="manual-item"
+                    key={item.m.id}
+                  >
+                    <div className="manual-item-main">
+                      <b>{item.m.name}</b>
+                      <small>
+                        {money(item.m.price)}
+                      </small>
+                    </div>
+
+                    <div className="manual-options">
+                      {isAyamGeprek && (
+                        <label>
+                          Level
+                          <select
+                            value={
+                              item.spiceLevel
+                            }
+                            onChange={(e) =>
+                              updateSpice(
+                                item.m.id,
+                                e.target.value
+                              )
+                            }
+                          >
+                            <option value="tidak_pedas">
+                              Tidak Pedas
+                            </option>
+                            <option value="sedang">
+                              Sedang
+                            </option>
+                            <option value="pedas">
+                              Pedas
+                            </option>
+                            <option value="extra_pedas">
+                              Extra Pedas
+                            </option>
+                          </select>
+                        </label>
+                      )}
+                    </div>
+
+                    <div className="qty">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          add(item.m, -1)
+                        }
+                      >
+                        <Minus size={12} />
+                      </button>
+
+                      <b>{item.q}</b>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          add(item.m, 1)
+                        }
+                      >
+                        <Plus size={12} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {!entries.length && (
+                <Empty
+                  title="Belum ada item"
+                  text="Klik menu untuk menambahkan pesanan."
+                  icon={<ShoppingBag />}
+                />
+              )}
+            </div>
+
+            <div className="order-note-field">
+              <label>Catatan Pesanan</label>
+              <textarea
+                rows="3"
+                value={orderNotes}
+                onChange={(e) =>
+                  setOrderNotes(
+                    e.target.value
+                  )
+                }
+                placeholder="Contoh: sambal dipisah, nasi sedikit, jangan pakai timun..."
+                maxLength={300}
+              />
+              <small>
+                Catatan berlaku untuk seluruh pesanan.
+              </small>
+            </div>
+
+            <div>
+              <span className="form-caption">
+                Sumber Penjualan
+              </span>
+
+              <div className="payment-grid">
+                <button
+                  type="button"
+                  className={
+                    salesChannel === 'offline'
+                      ? 'selected'
+                      : ''
+                  }
+                  onClick={() =>
+                    setSalesChannel('offline')
+                  }
+                >
+                  OFFLINE
+                </button>
+
+                <button
+                  type="button"
+                  className={
+                    salesChannel === 'shopeefood'
+                      ? 'selected'
+                      : ''
+                  }
+                  onClick={() =>
+                    setSalesChannel('shopeefood')
+                  }
+                >
+                  SHOPEEFOOD
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <span className="form-caption">
+                Metode Pembayaran
+              </span>
+
+              <div className="payment-grid">
+                {[
+                  'cash',
+                  'qris',
+                  'transfer'
+                ].map((paymentMethod) => (
+                  <button
+                    type="button"
+                    key={paymentMethod}
+                    className={
+                      method === paymentMethod
+                        ? 'selected'
+                        : ''
+                    }
+                    onClick={() =>
+                      setMethod(paymentMethod)
+                    }
+                  >
+                    {paymentMethod.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="summary-box">
+              <span>Total</span>
+              <strong>{money(total)}</strong>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-primary full"
+              onClick={save}
+              disabled={saving}
+            >
+              {saving
+                ? 'Menyimpan...'
+                : 'Simpan Transaksi Manual'}
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

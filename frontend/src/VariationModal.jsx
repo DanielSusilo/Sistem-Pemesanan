@@ -1,15 +1,17 @@
 
 /**
  * VariationModal.jsx
- * Fitur pilihan variasi menu untuk Ayam Geprek Dapoer Sari
+ * Fitur pilihan variasi & Add On menu untuk Ayam Geprek Dapoer Sari
  * - Bottom sheet di mobile, modal 2-kolom di desktop
  * - Sticky footer dengan CTA selalu di bagian kanan bawah
- * - Konten variasi dapat di-scroll terpisah dari footer
- * - Mengambil kelompok variasi dinamis jika tersedia, atau fallback ke default
+ * - Filter otomatis Add On & Variasi berdasarkan produk yang dipilih
+ * - Hitung total harga real-time: (base_price + variation_prices + add_on_prices) * quantity
+ * - Snapshot variasi dan Add On untuk disimpan ke keranjang dan pesanan
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Check, X, ChevronLeft, Minus, Plus, ShoppingBag } from 'lucide-react';
+import { renderAppIcon } from './IconPicker.jsx';
 
 /* =========================================================
    FALLBACK / DEFAULT VARIATIONS
@@ -25,10 +27,10 @@ export const DEFAULT_VARIATION_GROUPS = [
     status: 'active',
     sortOrder: 1,
     options: [
-      { id: 'tidak_pedas', name: 'Tidak Pedas', icon: '🌿', price: 0, desc: 'Tanpa sambal pedas', status: 'active', sortOrder: 1 },
-      { id: 'sedang',      name: 'Sedang',      icon: '🔥', price: 0, desc: 'Sedikit pedas, cocok semua', status: 'active', sortOrder: 2 },
-      { id: 'pedas',       name: 'Pedas',       icon: '🔥🔥', price: 1000, desc: 'Pedas nampol!', status: 'active', sortOrder: 3 },
-      { id: 'extra_pedas', name: 'Extra Pedas', icon: '🔥🔥🔥', price: 2000, desc: 'Berani pedas banget?', status: 'active', sortOrder: 4 },
+      { id: 'tidak_pedas', name: 'Tidak Pedas', icon: '🌿', price: 0, desc: 'Tanpa sambal pedas', status: 'active', sortOrder: 1, productIds: [2, 4, 6] },
+      { id: 'sedang',      name: 'Sedang',      icon: '🔥', price: 0, desc: 'Sedikit pedas, cocok semua', status: 'active', sortOrder: 2, productIds: [2, 4, 6] },
+      { id: 'pedas',       name: 'Pedas',       icon: '🔥🔥', price: 1000, desc: 'Pedas nampol!', status: 'active', sortOrder: 3, productIds: [2, 4, 6] },
+      { id: 'extra_pedas', name: 'Extra Pedas', icon: '🔥🔥🔥', price: 2000, desc: 'Berani pedas banget?', status: 'active', sortOrder: 4, productIds: [2, 4, 6] },
     ]
   },
   {
@@ -40,10 +42,27 @@ export const DEFAULT_VARIATION_GROUPS = [
     status: 'active',
     sortOrder: 2,
     options: [
-      { id: 'cheese',      name: 'Keju',         icon: '🧀', price: 4000, desc: '', status: 'active', sortOrder: 1 },
-      { id: 'mayonnaise',  name: 'Mayonaise',    icon: '🥛', price: 3000, desc: '', status: 'active', sortOrder: 2 },
-      { id: 'hot_lava',    name: 'Hot Lava',     icon: '🌋', price: 5000, desc: '', status: 'active', sortOrder: 3 },
-      { id: 'sambal_matah',name: 'Sambal Matah', icon: '🌶', price: 3000, desc: '', status: 'active', sortOrder: 4 },
+      { id: 'cheese',      name: 'Keju',         icon: '🧀', price: 4000, desc: '', status: 'active', sortOrder: 1, productIds: [2, 4, 6] },
+      { id: 'mayonnaise',  name: 'Mayonaise',    icon: '🥛', price: 3000, desc: '', status: 'active', sortOrder: 2, productIds: [2, 4, 6] },
+      { id: 'hot_lava',    name: 'Hot Lava',     icon: '🌋', price: 5000, desc: '', status: 'active', sortOrder: 3, productIds: [2, 4, 6] },
+      { id: 'sambal_matah',name: 'Sambal Matah', icon: '🌶', price: 3000, desc: '', status: 'active', sortOrder: 4, productIds: [2, 4, 6] },
+    ]
+  },
+  {
+    id: 'add_ons',
+    name: 'Add On',
+    description: 'Pilihan pelengkap spesial untuk pesanan Anda',
+    type: 'multiple',
+    required: false,
+    status: 'active',
+    sortOrder: 3,
+    options: [
+      { id: 'addon_keju',        name: 'Keju',         icon: '🧀', price: 4000, desc: 'Ekstra keju parut / lumer', status: 'active', sortOrder: 1, productIds: [2, 4, 6] },
+      { id: 'addon_mayonaise',   name: 'Mayonaise',    icon: '🥛', price: 3000, desc: 'Saus mayonaise creamy', status: 'active', sortOrder: 2, productIds: [2, 4, 6] },
+      { id: 'addon_hot_lava',    name: 'Hot Lava',     icon: '🌋', price: 5000, desc: 'Saus hot lava pedas gurih', status: 'active', sortOrder: 3, productIds: [2, 4, 6] },
+      { id: 'addon_sambal_matah',name: 'Sambal Matah', icon: '🌶', price: 3000, desc: 'Sambal matah bali wangi', status: 'active', sortOrder: 4, productIds: [2, 4, 6] },
+      { id: 'addon_telur',       name: 'Telur',        icon: '🥚', price: 4000, desc: 'Telur ceplok / dadar gurih', status: 'active', sortOrder: 5, productIds: [2, 4, 6] },
+      { id: 'addon_extra_sambal',name: 'Extra Sambal', icon: '🌶️', price: 2000, desc: 'Porsi sambal dobel', status: 'inactive', sortOrder: 6, productIds: [2, 4, 6] },
     ]
   },
   {
@@ -53,21 +72,22 @@ export const DEFAULT_VARIATION_GROUPS = [
     type: 'single',
     required: false,
     status: 'active',
-    sortOrder: 3,
+    sortOrder: 4,
     options: [
-      { id: 'iced_tea',   name: 'Es Teh Manis', icon: '🧋', price: 5000, desc: '', status: 'active', sortOrder: 1 },
-      { id: 'orange_ice', name: 'Es Jeruk',     icon: '🍊', price: 6000, desc: '', status: 'active', sortOrder: 2 },
-      { id: 'lemon_tea',  name: 'Lemon Tea',    icon: '🍋', price: 6000, desc: '', status: 'active', sortOrder: 3 },
-      { id: 'milo',       name: 'Milo',         icon: '🥛', price: 8000, desc: '', status: 'active', sortOrder: 4 },
+      { id: 'iced_tea',   name: 'Es Teh Manis', icon: '🧋', price: 5000, desc: '', status: 'active', sortOrder: 1, productIds: [2, 4, 6] },
+      { id: 'orange_ice', name: 'Es Jeruk',     icon: '🍊', price: 6000, desc: '', status: 'active', sortOrder: 2, productIds: [2, 4, 6] },
+      { id: 'lemon_tea',  name: 'Lemon Tea',    icon: '🍋', price: 6000, desc: '', status: 'active', sortOrder: 3, productIds: [2, 4, 6] },
+      { id: 'milo',       name: 'Milo',         icon: '🥛', price: 8000, desc: '', status: 'active', sortOrder: 4, productIds: [2, 4, 6] },
     ]
   }
 ];
 
 export const SPICE_LEVELS = DEFAULT_VARIATION_GROUPS[0].options;
 export const TOPPINGS = DEFAULT_VARIATION_GROUPS[1].options;
+export const ADD_ONS = DEFAULT_VARIATION_GROUPS[2].options;
 export const SIDE_MENUS = [
   { id: 'none', name: 'Tidak perlu', icon: '🚫', price: 0 },
-  ...DEFAULT_VARIATION_GROUPS[2].options
+  ...DEFAULT_VARIATION_GROUPS[3].options
 ];
 
 /* =========================================================
@@ -80,7 +100,7 @@ const money = (n) =>
 /**
  * Hitung total harga 1 item beserta variasinya
  */
-export function calcItemTotal({ basePrice, spiceLevel, toppings, sideMenu, quantity, selectedOptions = [] }) {
+export function calcItemTotal({ basePrice, spiceLevel, toppings, addOns, sideMenu, quantity, selectedOptions = [] }) {
   let addOnPrice = 0;
 
   if (selectedOptions && selectedOptions.length > 0) {
@@ -90,8 +110,9 @@ export function calcItemTotal({ basePrice, spiceLevel, toppings, sideMenu, quant
     const spice = SPICE_LEVELS.find(s => s.id === spiceLevel);
     const spicePrice = spice?.price ?? 0;
     const toppingPrice = (toppings || []).reduce((s, t) => s + Number(t.price || 0), 0);
+    const addOnsPrice = (addOns || []).reduce((s, a) => s + Number(a.price || 0), 0);
     const sidePrice = sideMenu?.price ?? 0;
-    addOnPrice = spicePrice + toppingPrice + sidePrice;
+    addOnPrice = spicePrice + toppingPrice + addOnsPrice + sidePrice;
   }
 
   const perItem = Number(basePrice || 0) + addOnPrice;
@@ -111,7 +132,7 @@ function GroupSelector({ group, selectedValues, onChange }) {
       if (exists) {
         onChange(selectedValues.filter(x => x.id !== opt.id));
       } else {
-        onChange([...selectedValues, { id: opt.id, name: opt.name, price: opt.price, icon: opt.icon }]);
+        onChange([...selectedValues, { id: opt.id, name: opt.name, price: opt.price, icon: opt.icon, groupName: group.name }]);
       }
     } else {
       const isCurrentlySelected = selectedValues.some(x => x.id === opt.id);
@@ -120,7 +141,7 @@ function GroupSelector({ group, selectedValues, onChange }) {
           onChange([]);
         }
       } else {
-        onChange([{ id: opt.id, name: opt.name, price: opt.price, icon: opt.icon }]);
+        onChange([{ id: opt.id, name: opt.name, price: opt.price, icon: opt.icon, groupName: group.name }]);
       }
     }
   };
@@ -128,7 +149,10 @@ function GroupSelector({ group, selectedValues, onChange }) {
   return (
     <div className="variation-section">
       <div className="variation-section-header">
-        <span className="variation-section-title">{group.name}</span>
+        <span className="variation-section-title" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+          {renderAppIcon(group.icon, { size: 17, color: '#F97316', fallbackName: group.name })}
+          {group.name}
+        </span>
         {group.required ? (
           <span className="variation-required-badge">Wajib</span>
         ) : (
@@ -149,7 +173,9 @@ function GroupSelector({ group, selectedValues, onChange }) {
               onClick={() => handleClick(opt)}
             >
               {isSelected && <span className="var-check"><Check size={12} /></span>}
-              {opt.icon && <span className="var-icon">{opt.icon}</span>}
+              <span className="var-icon" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                {renderAppIcon(opt.icon, { size: 18, color: isSelected ? '#F97316' : '#64748B', fallbackName: opt.name })}
+              </span>
               <span className="var-name">{opt.name}</span>
               {Number(opt.price) > 0 ? (
                 <span className="var-price">+{money(opt.price)}</span>
@@ -252,24 +278,38 @@ function PriceSummary({ product, selectionsByGroup, quantity, groups }) {
    CUSTOMIZATION SUMMARY (shown in cart & checkout)
 ========================================================= */
 
-export function CustomizationSummary({ spiceLevel, toppings, sideMenu, notes }) {
+export function CustomizationSummary({ spiceLevel, toppings, addOns, sideMenu, selectedOptions, notes }) {
   const items = [];
 
-  if (spiceLevel) {
-    const sName = typeof spiceLevel === 'string'
-      ? (SPICE_LEVELS.find(s => s.id === spiceLevel)?.name || spiceLevel)
-      : (spiceLevel.name || spiceLevel.id);
-    items.push({ icon: '🌶', label: `Level: ${sName}` });
-  }
+  if (selectedOptions && selectedOptions.length > 0) {
+    selectedOptions.forEach((opt) => {
+      items.push({
+        icon: opt.icon || '✨',
+        label: `${opt.groupName ? `${opt.groupName}: ` : ''}${opt.name}${Number(opt.price) > 0 ? ` (+${money(opt.price)})` : ''}`
+      });
+    });
+  } else {
+    if (spiceLevel) {
+      const sName = typeof spiceLevel === 'string'
+        ? (SPICE_LEVELS.find(s => s.id === spiceLevel)?.name || spiceLevel)
+        : (spiceLevel.name || spiceLevel.id);
+      items.push({ icon: '🌶', label: `Level: ${sName}` });
+    }
 
-  if (toppings && toppings.length > 0) {
-    const topNames = toppings.map(t => typeof t === 'string' ? t : t.name).join(', ');
-    items.push({ icon: '🧀', label: `Topping: ${topNames}` });
-  }
+    if (toppings && toppings.length > 0) {
+      const topNames = toppings.map(t => typeof t === 'string' ? t : `${t.name}${Number(t.price) > 0 ? ` (+${money(t.price)})` : ''}`).join(', ');
+      items.push({ icon: '🧀', label: `Topping: ${topNames}` });
+    }
 
-  if (sideMenu && sideMenu.id !== 'none') {
-    const sName = typeof sideMenu === 'string' ? sideMenu : (sideMenu.name || sideMenu.id);
-    items.push({ icon: '🥤', label: `Minuman: ${sName}` });
+    if (addOns && addOns.length > 0) {
+      const addOnNames = addOns.map(a => typeof a === 'string' ? a : `${a.name}${Number(a.price) > 0 ? ` (+${money(a.price)})` : ''}`).join(', ');
+      items.push({ icon: '➕', label: `Add On: ${addOnNames}` });
+    }
+
+    if (sideMenu && sideMenu.id !== 'none') {
+      const sName = typeof sideMenu === 'string' ? sideMenu : (sideMenu.name || sideMenu.id);
+      items.push({ icon: '🥤', label: `Minuman: ${sName}` });
+    }
   }
 
   if (notes && notes.trim()) {
@@ -282,7 +322,9 @@ export function CustomizationSummary({ spiceLevel, toppings, sideMenu, notes }) 
     <div className="custom-summary">
       {items.map((item, i) => (
         <div key={i} className="custom-summary-row">
-          <span className="custom-summary-icon">{item.icon}</span>
+          <span className="custom-summary-icon" style={{ display: 'inline-flex', alignItems: 'center' }}>
+            {renderAppIcon(item.icon, { size: 14, color: '#F97316', fallbackName: item.label })}
+          </span>
           <span className="custom-summary-text">{item.label}</span>
         </div>
       ))}
@@ -302,26 +344,57 @@ export function VariationModal({
   isEdit = false,
   api
 }) {
-  const [groups, setGroups] = useState(DEFAULT_VARIATION_GROUPS);
+  const [allGroups, setAllGroups] = useState(DEFAULT_VARIATION_GROUPS);
   const [selections, setSelections] = useState({});
   const [notes, setNotes] = useState(initial?.notes || '');
   const [quantity, setQuantity] = useState(initial?.quantity || 1);
   const [error, setError] = useState('');
 
-  // Fetch live groups if api is provided
+  // Fetch live groups if api is provided, filtering by product.id
   useEffect(() => {
     let isMounted = true;
     if (typeof api === 'function') {
-      api('/variations')
+      const url = product?.id
+        ? `/variations?productId=${encodeURIComponent(product.id)}`
+        : '/variations';
+      api(url)
         .then((data) => {
           if (isMounted && Array.isArray(data) && data.length > 0) {
-            setGroups(data);
+            setAllGroups(data);
           }
         })
         .catch(() => {});
     }
     return () => { isMounted = false; };
-  }, [api]);
+  }, [api, product?.id]);
+
+  // Filter groups for this specific product (client-side safety check)
+  const productGroups = useMemo(() => {
+    if (!product?.id) return allGroups;
+    const targetId = Number(product.id);
+
+    return allGroups
+      .map((g) => {
+        let validOptions = (g.options || []).filter((o) => o.status !== 'inactive');
+        validOptions = validOptions.filter((o) => {
+          // If option explicitly lists productIds, verify targetId is included
+          if (Array.isArray(o.productIds) && o.productIds.length > 0) {
+            return o.productIds.map(Number).includes(targetId);
+          }
+          // For add_ons & toppings: if option has no productIds, do not show on specific product
+          if (g.id === 'add_ons' || g.id === 'toppings') {
+            return Array.isArray(o.productIds) && o.productIds.map(Number).includes(targetId);
+          }
+          return true;
+        });
+
+        return {
+          ...g,
+          options: validOptions
+        };
+      })
+      .filter((g) => (g.options || []).length > 0);
+  }, [allGroups, product?.id]);
 
   // Initialize selections from initial props
   useEffect(() => {
@@ -336,14 +409,36 @@ export function VariationModal({
       initialMap['toppings'] = [];
     }
 
+    if (Array.isArray(initial?.addOns)) {
+      initialMap['add_ons'] = initial.addOns;
+    } else {
+      initialMap['add_ons'] = [];
+    }
+
     if (initial?.sideMenu && initial.sideMenu.id !== 'none') {
       initialMap['side_menus'] = [initial.sideMenu];
     } else {
       initialMap['side_menus'] = [];
     }
 
+    // Restore selectedOptions if any
+    if (Array.isArray(initial?.selectedOptions)) {
+      initial.selectedOptions.forEach((opt) => {
+        // Group by opt.groupName or fallback
+        const matchingGroup = productGroups.find(g =>
+          g.options?.some(o => o.id === opt.id) || g.name === opt.groupName
+        );
+        if (matchingGroup) {
+          if (!initialMap[matchingGroup.id]) initialMap[matchingGroup.id] = [];
+          if (!initialMap[matchingGroup.id].some(x => x.id === opt.id)) {
+            initialMap[matchingGroup.id].push(opt);
+          }
+        }
+      });
+    }
+
     setSelections(initialMap);
-  }, [initial]);
+  }, [initial, productGroups]);
 
   // Close on Escape
   useEffect(() => {
@@ -360,7 +455,7 @@ export function VariationModal({
 
   // Compute total
   let addOnsTotal = 0;
-  groups.forEach((g) => {
+  productGroups.forEach((g) => {
     const sel = selections[g.id] || [];
     sel.forEach((item) => {
       addOnsTotal += Number(item.price || 0);
@@ -370,7 +465,7 @@ export function VariationModal({
 
   const handleConfirm = () => {
     // Validate required groups
-    for (const g of groups) {
+    for (const g of productGroups) {
       if (g.required) {
         const sel = selections[g.id] || [];
         if (sel.length === 0) {
@@ -386,13 +481,14 @@ export function VariationModal({
     const spiceItem = (selections['spice_level'] || [])[0];
     const spiceLevel = spiceItem ? spiceItem.id : 'sedang';
     const toppings = selections['toppings'] || [];
+    const addOns = selections['add_ons'] || [];
     const sideItem = (selections['side_menus'] || [])[0] || null;
 
     // Collect all selected options
     const allSelected = [];
-    groups.forEach(g => {
+    productGroups.forEach((g) => {
       const sel = selections[g.id] || [];
-      sel.forEach(o => allSelected.push({ ...o, groupName: g.name }));
+      sel.forEach((o) => allSelected.push({ ...o, groupName: g.name }));
     });
 
     onConfirm({
@@ -401,6 +497,7 @@ export function VariationModal({
       basePrice: Number(product.price),
       spiceLevel,
       toppings,
+      addOns,
       sideMenu: sideItem,
       selectedOptions: allSelected,
       notes: notes.trim(),
@@ -417,7 +514,7 @@ export function VariationModal({
           <button className="var-back-btn" onClick={onClose} type="button" aria-label="Kembali">
             <ChevronLeft size={20} />
           </button>
-          <span className="var-panel-title">{isEdit ? 'Edit Variasi Menu' : 'Pilihan Variasi Menu'}</span>
+          <span className="var-panel-title">{isEdit ? 'Edit Variasi & Add On' : 'Pilihan Variasi & Add On'}</span>
           <button className="var-close-btn" onClick={onClose} type="button" aria-label="Tutup">
             <X size={20} />
           </button>
@@ -452,7 +549,7 @@ export function VariationModal({
 
           {/* Right / Main Option Selectors */}
           <div className="var-form-inner">
-            {groups.map((group) => (
+            {productGroups.map((group) => (
               <GroupSelector
                 key={group.id}
                 group={group}
@@ -463,6 +560,12 @@ export function VariationModal({
                 }}
               />
             ))}
+
+            {productGroups.length === 0 && (
+              <div className="p-4 text-center text-muted" style={{ fontSize: '13px' }}>
+                Menu ini tidak memiliki pilihan variasi tambahan.
+              </div>
+            )}
 
             {/* Order Notes */}
             <div className="variation-section">
@@ -488,7 +591,7 @@ export function VariationModal({
               product={product}
               selectionsByGroup={selections}
               quantity={quantity}
-              groups={groups}
+              groups={productGroups}
             />
 
             {/* Validation error */}

@@ -1,0 +1,8 @@
+/* Responsive layout overrides for Customer, Cashier, and Shared components */
+@media (max-width: 768px) {
+  .customer-store-main,
+  .main-content {
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
+}

@@ -1,0 +1,305 @@
+[
+  {
+    "id": "spice_level",
+    "name": "Level Pedas",
+    "description": "Pedasnya mau seberapa? 🌶",
+    "type": "single",
+    "required": true,
+    "status": "active",
+    "sortOrder": 1,
+    "options": [
+      {
+        "id": "tidak_pedas",
+        "name": "Tidak Pedas",
+        "icon": "🌿",
+        "price": 0,
+        "desc": "Tanpa sambal pedas",
+        "status": "active",
+        "sortOrder": 1,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "sedang",
+        "name": "Sedang",
+        "icon": "🔥",
+        "price": 0,
+        "desc": "Sedikit pedas, cocok untuk semua",
+        "status": "active",
+        "sortOrder": 2,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "pedas",
+        "name": "Pedas",
+        "icon": "🔥🔥",
+        "price": 1000,
+        "desc": "Pedas mantap bikin nagih!",
+        "status": "active",
+        "sortOrder": 3,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "extra_pedas",
+        "name": "Extra Pedas",
+        "icon": "🔥🔥🔥",
+        "price": 2000,
+        "desc": "Tantangan pedas super nampol!",
+        "status": "active",
+        "sortOrder": 4,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      }
+    ]
+  },
+  {
+    "id": "toppings",
+    "name": "Topping",
+    "description": "Pilihan topping ekstra untuk menu utama",
+    "type": "multiple",
+    "required": false,
+    "status": "active",
+    "sortOrder": 2,
+    "options": [
+      {
+        "id": "cheese",
+        "name": "Keju",
+        "icon": "🧀",
+        "price": 4000,
+        "desc": "Taburan keju cheddar parut melimpah",
+        "status": "active",
+        "sortOrder": 1,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "mayonnaise",
+        "name": "Mayonaise",
+        "icon": "🥛",
+        "price": 3000,
+        "desc": "Saus mayonaise creamy gurih",
+        "status": "active",
+        "sortOrder": 2,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "hot_lava",
+        "name": "Hot Lava",
+        "icon": "🌋",
+        "price": 5000,
+        "desc": "Saus hot lava pedas manis ala korea",
+        "status": "active",
+        "sortOrder": 3,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "sambal_matah",
+        "name": "Sambal Matah",
+        "icon": "🌶",
+        "price": 3000,
+        "desc": "Sambal matah khas bali segar",
+        "status": "active",
+        "sortOrder": 4,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      }
+    ]
+  },
+  {
+    "id": "add_ons",
+    "name": "Add On",
+    "description": "Tambahan pelengkap spesial untuk pesanan Anda",
+    "type": "multiple",
+    "required": false,
+    "status": "active",
+    "sortOrder": 3,
+    "options": [
+      {
+        "id": "addon_keju",
+        "name": "Keju",
+        "icon": "🧀",
+        "price": 4000,
+        "desc": "Ekstra keju lumer / parut",
+        "status": "active",
+        "sortOrder": 1,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "addon_mayonaise",
+        "name": "Mayonaise",
+        "icon": "🥛",
+        "price": 3000,
+        "desc": "Mayonaise lembut pelengkap rasa",
+        "status": "active",
+        "sortOrder": 2,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "addon_hot_lava",
+        "name": "Hot Lava",
+        "icon": "🌋",
+        "price": 5000,
+        "desc": "Lumuran saus hot lava pedas",
+        "status": "active",
+        "sortOrder": 3,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "addon_sambal_matah",
+        "name": "Sambal Matah",
+        "icon": "🌶",
+        "price": 3000,
+        "desc": "Ekstra sambal matah harum",
+        "status": "active",
+        "sortOrder": 4,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "addon_telur",
+        "name": "Telur",
+        "icon": "🥚",
+        "price": 4000,
+        "desc": "Telur ceplok / dadar gurih",
+        "status": "active",
+        "sortOrder": 5,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "addon_extra_sambal",
+        "name": "Extra Sambal",
+        "icon": "🌶️",
+        "price": 2000,
+        "desc": "Porsi sambal geprek dobel",
+        "status": "inactive",
+        "sortOrder": 6,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      }
+    ]
+  },
+  {
+    "id": "side_menus",
+    "name": "Menu Pendamping",
+    "description": "Minuman segar dan pelengkap makan",
+    "type": "single",
+    "required": false,
+    "status": "active",
+    "sortOrder": 4,
+    "options": [
+      {
+        "id": "iced_tea",
+        "name": "Es Teh Manis",
+        "icon": "🧋",
+        "image_url": null,
+        "price": 5000,
+        "desc": "Segar dan manis pas",
+        "status": "active",
+        "sortOrder": 1,
+        "productIds": [
+          2,
+          4,
+          6,
+          1,
+          3
+        ]
+      },
+      {
+        "id": "orange_ice",
+        "name": "Es Jeruk",
+        "icon": "🍊",
+        "image_url": null,
+        "price": 6000,
+        "desc": "Perasan jeruk segar murni",
+        "status": "active",
+        "sortOrder": 2,
+        "productIds": [
+          2,
+          4,
+          6,
+          7,
+          5,
+          1
+        ]
+      },
+      {
+        "id": "lemon_tea",
+        "name": "Lemon Tea",
+        "icon": "🍋",
+        "price": 6000,
+        "desc": "Teh lemon asam segar dingin",
+        "status": "active",
+        "sortOrder": 3,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      },
+      {
+        "id": "milo",
+        "name": "Milo",
+        "icon": "🥛",
+        "price": 8000,
+        "desc": "Cokelat malt milo dingin",
+        "status": "active",
+        "sortOrder": 4,
+        "productIds": [
+          2,
+          4,
+          6
+        ]
+      }
+    ]
+  }
+]
