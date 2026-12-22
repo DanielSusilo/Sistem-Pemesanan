@@ -2,12 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { MapPin, Minus, Plus, Search, Trash2, WalletCards } from 'lucide-react';
 import { PageHeader } from '../../components/shared/PageHeader.jsx';
 import { VariationModal, CustomizationSummary } from '../../VariationModal.jsx';
+import { renderAppIcon } from '../../IconPicker.jsx';
 import { money } from '../../utils/formatCurrency.js';
 export function ManualOrder({
   api,
   show
 }) {
   const [menu, setMenu] = useState(() => api.getCached('/cashier/menu') || []);
+  const [categories, setCategories] = useState(() => api.getCached('/categories') || []);
+  const [selectedCategory, setSelectedCategory] = useState('Semua');
   const [cart, setCart] = useState({});
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -17,9 +20,10 @@ export function ManualOrder({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api
-      .swr('/cashier/menu', { onUpdate: (data) => setMenu(data || []) })
-      .catch((e) => show(e.message, 'error'));
+    Promise.all([
+      api.swr('/cashier/menu', { onUpdate: (data) => setMenu(data || []) }),
+      api.swr('/categories', { onUpdate: (data) => setCategories(data || []) })
+    ]).catch((e) => show(e.message, 'error'));
   }, [api, show]);
 
   const add = (item, delta) => {
@@ -176,9 +180,36 @@ export function ManualOrder({
             </div>
           </div>
 
+          <div className="category-chips-scroll" style={{ marginBottom: '12px' }}>
+            <button
+              type="button"
+              className={`category-chip ${selectedCategory === 'Semua' ? 'active' : ''}`}
+              onClick={() => setSelectedCategory('Semua')}
+            >
+              {renderAppIcon('grid', { size: 14, fallbackName: 'Semua' })}
+              Semua
+            </button>
+            {categories.map((c) => (
+              <button
+                type="button"
+                key={c.id}
+                className={`category-chip ${selectedCategory.toLowerCase() === c.name.toLowerCase() ? 'active' : ''}`}
+                onClick={() => setSelectedCategory(c.name)}
+              >
+                {renderAppIcon(c.icon, { size: 14, fallbackName: c.name })}
+                {c.name}
+              </button>
+            ))}
+          </div>
+
           <div className="manual-menu">
             {menu
-              .filter((m) => m.is_active)
+              .filter(
+                (m) =>
+                  m.is_active &&
+                  (selectedCategory === 'Semua' ||
+                    (m.categories?.name || '').toLowerCase() === selectedCategory.toLowerCase())
+              )
               .map((m) => (
                 <button
                   type="button"

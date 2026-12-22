@@ -29,7 +29,7 @@ export function CashierCategories({
   const emptyForm = {
     name: '',
     slug: '',
-    icon: 'Utensils',
+    icon: 'utensils',
     isActive: true,
     sortOrder: 0
   };
@@ -63,7 +63,7 @@ export function CashierCategories({
     setForm({
       name: '',
       slug: '',
-      icon: 'Utensils',
+      icon: 'utensils',
       isActive: true,
       sortOrder: (categories.length + 1) * 10
     });
@@ -75,7 +75,7 @@ export function CashierCategories({
     setForm({
       name: cat.name,
       slug: cat.slug || slugify(cat.name),
-      icon: cat.icon || 'Utensils',
+      icon: cat.icon || 'utensils',
       isActive: cat.status !== 'inactive',
       sortOrder: cat.sortOrder ?? 0
     });
@@ -99,17 +99,32 @@ export function CashierCategories({
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.name.trim()) {
+    const cleanName = form.name.trim();
+    if (!cleanName) {
       show('Nama kategori wajib diisi.', 'error');
+      return;
+    }
+    if (cleanName.length < 2) {
+      show('Nama kategori minimal 2 karakter.', 'error');
+      return;
+    }
+
+    const duplicate = categories.find(
+      (c) =>
+        c.name.trim().toLowerCase() === cleanName.toLowerCase() &&
+        (!editingCat || c.id !== editingCat.id)
+    );
+    if (duplicate) {
+      show(`Kategori "${cleanName}" sudah ada.`, 'error');
       return;
     }
 
     setSaving(true);
     try {
       const payload = {
-        name: form.name.trim(),
-        slug: form.slug.trim() || slugify(form.name),
-        icon: form.icon || 'Utensils',
+        name: cleanName,
+        slug: form.slug.trim() || slugify(cleanName),
+        icon: form.icon || 'utensils',
         isActive: Boolean(form.isActive),
         sortOrder: Number(form.sortOrder) || 0
       };
@@ -166,6 +181,10 @@ export function CashierCategories({
       await api(`/cashier/categories/${deleteConfirm.id}`, {
         method: 'DELETE'
       });
+      setCategories((prev) => prev.filter((c) => c.id !== deleteConfirm.id));
+      if (typeof api.invalidate === 'function') {
+        api.invalidate(['/cashier/categories', '/categories']);
+      }
       show(`Kategori "${deleteConfirm.name}" berhasil dihapus.`);
       setDeleteConfirm(null);
       await load(true);

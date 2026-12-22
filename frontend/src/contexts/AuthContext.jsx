@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   getOrCreateTabId,
@@ -41,6 +41,10 @@ export function AuthProvider({ children }) {
   const [loadingProfile, setLoadingProfile] = useState(
     () => Boolean(readTabToken()) && !readTabProfile()
   );
+  const [authError, setAuthError] = useState('');
+
+  // Mencegah pemanggilan /api/me berulang untuk token yang sama dalam satu sesi tab
+  const verifiedTokenRef = useRef(null);
 
   useEffect(() => {
     getOrCreateTabId();
@@ -60,6 +64,7 @@ export function AuthProvider({ children }) {
       const refreshToken = params.get('refresh_token');
       const type = params.get('type');
       if (accessToken) {
+        verifiedTokenRef.current = null;
         saveTabSession({ access_token: accessToken, refresh_token: refreshToken });
         setToken(accessToken);
         window.history.replaceState(null, '', window.location.pathname);
@@ -74,10 +79,12 @@ export function AuthProvider({ children }) {
   }, [show]);
 
   const handleUnauthorized = useCallback(() => {
+    verifiedTokenRef.current = null;
     clearAllApiCache();
     clearTabSession();
     setToken(null);
     setProfile(null);
+    setAuthError('');
   }, []);
 
   const cacheNamespace = useMemo(() => {
@@ -121,7 +128,6 @@ export function AuthProvider({ children }) {
         if (typeof onUpdate === 'function') {
           onUpdate(entry.data, { fromCache: true, stale: now > entry.expiresAt });
         }
-        // Revalidate in background if stale
         if (now > entry.expiresAt) {
           deduplicatedFetch(cacheNamespace, path, () => apiRequest(path, {}, handleUnauthorized))
             .then((fresh) => {
@@ -151,10 +157,12 @@ export function AuthProvider({ children }) {
   }, [cacheNamespace, handleUnauthorized]);
 
   const logout = useCallback(() => {
+    verifiedTokenRef.current = null;
     clearAllApiCache();
     clearTabSession();
     setToken(null);
     setProfile(null);
+    setAuthError('');
     navigate('/', { replace: true });
   }, [navigate]);
 
@@ -162,8 +170,11 @@ export function AuthProvider({ children }) {
     (s, p) => {
       clearAllApiCache();
       saveTabSession(s, p);
+      verifiedTokenRef.current = s.access_token;
       setToken(s.access_token);
       setProfile(p);
+      setAuthError('');
+      setLoadingProfile(false);
       if (p.role === 'cashier') {
         navigate('/kasir', { replace: true });
       } else {
@@ -178,43 +189,67 @@ export function AuthProvider({ children }) {
     saveTabProfile(nextProfile);
   }, []);
 
-  useEffect(() => {
-    if (!token) {
-      setLoadingProfile(false);
-      return;
-    }
+  const verifySessionInBackground = useCallback(
+    async (force = false) => {
+      if (!token) {
+        setLoadingProfile(false);
+        return;
+      }
 
-    let cancelled = false;
-    if (!profile) {
-      setLoadingProfile(true);
-    }
+      if (!force && verifiedTokenRef.current === token && profile) {
+        setLoadingProfile(false);
+        return;
+      }
 
-    apiRequest('/me', {}, handleUnauthorized)
-      .then((x) => {
-        if (cancelled) return;
+      // Hanya tampilkan loading full-screen jika belum ada profil cache sama sekali
+      if (!readTabProfile()) {
+        setLoadingProfile(true);
+      }
+      setAuthError('');
+
+      try {
+        const x = await deduplicatedFetch(cacheNamespace, '/me', () =>
+          apiRequest('/me', {}, handleUnauthorized)
+        );
         if (x?.profile) {
+          verifiedTokenRef.current = token;
           setProfile(x.profile);
           saveTabProfile(x.profile);
         } else {
-          logout();
+          handleUnauthorized();
         }
-      })
-      .catch((error) => {
-        if (cancelled) return;
-        console.error('Gagal memuat profil:', error);
-        clearAllApiCache();
-        clearTabSession();
-        setToken(null);
-        setProfile(null);
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingProfile(false);
-      });
+      } catch (error) {
+        console.error('Gagal memverifikasi sesi:', error);
+        if (error?.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        if (error?.status === 403) {
+          const msg = error.message || 'Akses ditolak. Periksa izin akun Anda.';
+          setAuthError(msg);
+          show(msg, 'error');
+          return;
+        }
+        // HTTP 500, network error, atau timeout: pertahankan profil cache & session
+        if (!readTabProfile()) {
+          setAuthError(
+            error?.message || 'Gagal terhubung ke server. Silakan coba lagi.'
+          );
+        }
+      } finally {
+        setLoadingProfile(false);
+      }
+    },
+    [token, profile, cacheNamespace, handleUnauthorized, show]
+  );
 
-    return () => {
-      cancelled = true;
-    };
-  }, [token, handleUnauthorized, logout]);
+  useEffect(() => {
+    verifySessionInBackground(false);
+  }, [token]);
+
+  const retryAuth = useCallback(() => {
+    verifySessionInBackground(true);
+  }, [verifySessionInBackground]);
 
   return (
     <AuthContext.Provider
@@ -222,6 +257,8 @@ export function AuthProvider({ children }) {
         token,
         profile,
         loadingProfile,
+        authError,
+        retryAuth,
         api,
         handleLogin,
         logout,

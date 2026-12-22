@@ -7,6 +7,8 @@ import {
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
+const DEFAULT_TIMEOUT_MS = 15_000;
+
 export async function refreshTabAccessToken() {
   const rt = readTabRefreshToken();
   if (!rt) return null;
@@ -36,10 +38,30 @@ export async function apiRequest(path, opt = {}, onUnauthorized = null, _retried
     ...(opt.headers || {})
   };
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...opt,
-    headers
-  });
+  const controller = new AbortController();
+  const timeoutMs = opt.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timeoutId = opt.signal ? null : setTimeout(() => controller.abort(), timeoutMs);
+
+  let res;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...opt,
+      headers,
+      signal: opt.signal || controller.signal
+    });
+  } catch (networkErr) {
+    if (timeoutId) clearTimeout(timeoutId);
+    const err = new Error(
+      networkErr?.name === 'AbortError'
+        ? 'Koneksi ke server melebihi batas waktu. Silakan coba lagi.'
+        : 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.'
+    );
+    err.isTimeout = networkErr?.name === 'AbortError';
+    err.isNetworkError = !err.isTimeout;
+    throw err;
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 
   const data = await res.json().catch(() => ({}));
 
@@ -58,7 +80,10 @@ export async function apiRequest(path, opt = {}, onUnauthorized = null, _retried
       }
     }
 
-    throw new Error(data.error || 'Request gagal.');
+    const err = new Error(data.error || 'Request gagal.');
+    err.status = res.status;
+    err.code = data.code;
+    throw err;
   }
 
   return data;

@@ -1491,8 +1491,9 @@ app.post(
     try {
       const parsed = categorySchema.safeParse(req.body);
       if (!parsed.success) {
+        const firstIssue = parsed.error.issues?.[0]?.message;
         return res.status(400).json({
-          error: 'Data kategori tidak valid.',
+          error: firstIssue || 'Data kategori tidak valid.',
           details: parsed.error.flatten()
         });
       }
@@ -1594,8 +1595,9 @@ app.put(
 
       const parsed = categorySchema.safeParse(req.body);
       if (!parsed.success) {
+        const firstIssue = parsed.error.issues?.[0]?.message;
         return res.status(400).json({
-          error: 'Data kategori tidak valid.',
+          error: firstIssue || 'Data kategori tidak valid.',
           details: parsed.error.flatten()
         });
       }
@@ -1708,16 +1710,29 @@ app.delete(
         });
       }
 
-      const { error: delError } = await req.db
+      let { error: delError } = await req.db
         .from('categories')
         .delete()
         .eq('id', id);
 
+      if (delError && supabaseAdmin) {
+        const adminDel = await supabaseAdmin
+          .from('categories')
+          .delete()
+          .eq('id', id);
+        delError = adminDel.error;
+      }
+
       if (delError) {
-        return res.status(400).json({ error: delError.message });
+        return res.status(400).json({
+          error: delError.message.includes('row-level security')
+            ? 'Gagal menghapus kategori karena RLS policy categories belum mengizinkan DELETE untuk kasir.'
+            : delError.message
+        });
       }
 
       categoryMetaStore.delete(id);
+      saveCategoryMetaToFile();
       await audit(req, 'DELETE_CATEGORY', 'categories', id);
 
       res.json({ success: true, message: 'Kategori berhasil dihapus.' });

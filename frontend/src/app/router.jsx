@@ -233,7 +233,7 @@ function CashierRoutes() {
 }
 
 export function AppRouter() {
-  const { token, profile, loadingProfile, handleLogin } = useAuth();
+  const { token, profile, loadingProfile, authError, retryAuth, logout, handleLogin } = useAuth();
   const { show } = useNotification();
 
   if (!token) {
@@ -246,12 +246,42 @@ export function AppRouter() {
     );
   }
 
-  if (loadingProfile || !profile) {
+  // Jika profil cache sudah tersedia, langsung tampilkan layout & halaman tanpa blocking screen
+  if (!profile && loadingProfile) {
     return (
       <div className="loading-screen">
         <div className="loading-spinner" />
         <strong>Memuat akun...</strong>
         <span>Memverifikasi session tab ini</span>
+      </div>
+    );
+  }
+
+  if (!profile && authError) {
+    return (
+      <div className="loading-screen">
+        <div className="card p-6 text-center" style={{ maxWidth: '400px', width: '90%' }}>
+          <h3 className="heading" style={{ margin: '0 0 8px' }}>Gagal Memuat Akun</h3>
+          <p className="text-body text-muted" style={{ marginBottom: '16px' }}>{authError}</p>
+          <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+            <button type="button" className="btn btn-primary" onClick={retryAuth}>
+              Coba Lagi
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={logout}>
+              Kembali ke Login
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <div className="loading-screen">
+        <div className="loading-spinner" />
+        <strong>Memuat akun...</strong>
+        <span>Menyiapkan halaman</span>
       </div>
     );
   }
