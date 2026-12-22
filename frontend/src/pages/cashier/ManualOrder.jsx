@@ -7,7 +7,7 @@ export function ManualOrder({
   api,
   show
 }) {
-  const [menu, setMenu] = useState([]);
+  const [menu, setMenu] = useState(() => api.getCached('/cashier/menu') || []);
   const [cart, setCart] = useState({});
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -17,10 +17,10 @@ export function ManualOrder({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api('/cashier/menu')
-      .then((data) => setMenu(data || []))
+    api
+      .swr('/cashier/menu', { onUpdate: (data) => setMenu(data || []) })
       .catch((e) => show(e.message, 'error'));
-  }, []);
+  }, [api, show]);
 
   const add = (item, delta) => {
     setCart((current) => {

@@ -3,12 +3,13 @@ import { useLocation } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
 import { VariationModal } from '../../VariationModal.jsx';
 import { renderAppIcon } from '../../IconPicker.jsx';
-import { ProductCard } from '../../components/customer/ProductCard.jsx';
+import { ProductCard, ProductSkeletonGrid } from '../../components/customer/ProductCard.jsx';
 import { loadCart, normalizeCart, saveCart } from '../../utils/cartStorage.js';
 
 export function CustomerMenu({ api, show, recSummary, onToggleLike }) {
-  const [menu, setMenu] = useState([]);
-  const [categories, setCategories] = useState([]);
+  const [menu, setMenu] = useState(() => api.getCached('/menu') || []);
+  const [categories, setCategories] = useState(() => api.getCached('/categories') || []);
+  const [menuLoading, setMenuLoading] = useState(() => !api.getCached('/menu'));
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
   const [query, setQuery] = useState(searchParams.get('search') || '');
@@ -28,12 +29,20 @@ export function CustomerMenu({ api, show, recSummary, onToggleLike }) {
   }, [location.search]);
 
   useEffect(() => {
-    Promise.all([api('/menu'), api('/categories')])
-      .then(([m, c]) => {
-        setMenu(m || []);
-        setCategories(c || []);
+    Promise.all([
+      api.swr('/menu', {
+        onUpdate: (m) => {
+          setMenu(m || []);
+          setMenuLoading(false);
+        }
+      }),
+      api.swr('/categories', {
+        onUpdate: (c) => setCategories(c || [])
       })
-      .catch((e) => show(e.message, 'error'));
+    ]).catch((e) => {
+      setMenuLoading(false);
+      show(e.message, 'error');
+    });
   }, [api, show]);
 
   useEffect(() => {
@@ -179,26 +188,30 @@ export function CustomerMenu({ api, show, recSummary, onToggleLike }) {
           </div>
         )}
 
-        <div className="product-grid">
-          {visible.map((item) => {
-            const ratingInfo = ratingsByMenu[item.id];
-            return (
-              <ProductCard
-                key={item.id}
-                item={item}
-                onAdd={() => handleAddClick(item)}
-                likeCount={Number(likesByMenu[item.id] || 0)}
-                isLiked={myLikedIds.has(Number(item.id))}
-                onToggleLike={onToggleLike}
-                avgRating={ratingInfo?.avgRating}
-                reviewCount={ratingInfo?.reviewCount}
-                orderCount={Number(ordersByMenu[item.id] || 0)}
-              />
-            );
-          })}
-        </div>
+        {menuLoading ? (
+          <ProductSkeletonGrid count={4} />
+        ) : (
+          <div className="product-grid">
+            {visible.map((item) => {
+              const ratingInfo = ratingsByMenu[item.id];
+              return (
+                <ProductCard
+                  key={item.id}
+                  item={item}
+                  onAdd={() => handleAddClick(item)}
+                  likeCount={Number(likesByMenu[item.id] || 0)}
+                  isLiked={myLikedIds.has(Number(item.id))}
+                  onToggleLike={onToggleLike}
+                  avgRating={ratingInfo?.avgRating}
+                  reviewCount={ratingInfo?.reviewCount}
+                  orderCount={Number(ordersByMenu[item.id] || 0)}
+                />
+              );
+            })}
+          </div>
+        )}
 
-        {visible.length === 0 && (
+        {!menuLoading && visible.length === 0 && (
           <div className="flex flex-col items-center justify-center p-6 mt-4 card text-center">
             <div
               className="bg-background flex items-center justify-center mb-4"

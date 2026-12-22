@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { CheckCircle2, Clock3, Package, ReceiptText, Sparkles, Utensils } from 'lucide-react';
 import { money } from '../../utils/formatCurrency.js';
+import { DashboardSkeleton } from '../../components/shared/Skeletons.jsx';
 
 function Metric({ label, value, icon }) {
   return (
@@ -17,37 +18,75 @@ function Metric({ label, value, icon }) {
 }
 
 export function CashierDashboard({ api, show }) {
-  const [data, setData] = useState({
-    totalOrders: 0,
-    pendingOrders: 0,
-    preparingOrders: 0,
-    readyOrders: 0,
-    completedOrders: 0,
-    paidOrders: 0,
-    omzetToday: 0
-  });
+  const [data, setData] = useState(
+    () =>
+      api.getCached('/cashier/dashboard') || {
+        totalOrders: 0,
+        pendingOrders: 0,
+        preparingOrders: 0,
+        readyOrders: 0,
+        completedOrders: 0,
+        paidOrders: 0,
+        omzetToday: 0
+      }
+  );
 
-  const [orders, setOrders] = useState([]);
+  const [orders, setOrders] = useState(() => (api.getCached('/cashier/orders') || []).slice(0, 15));
+  const [loading, setLoading] = useState(
+    () => !api.getCached('/cashier/dashboard') && !api.getCached('/cashier/orders')
+  );
+  const inFlightRef = useRef(false);
 
-  const load = useCallback(async () => {
-    try {
-      const [dashboard, allOrders] = await Promise.all([
-        api('/cashier/dashboard'),
-        api('/cashier/orders')
-      ]);
+  const load = useCallback(
+    async (isBackground = false) => {
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      try {
+        const [dashboard, allOrders] = await Promise.all([
+          isBackground
+            ? api('/cashier/dashboard', { skipCache: true })
+            : api.swr('/cashier/dashboard', { onUpdate: (d) => d && setData(d) }),
+          isBackground
+            ? api('/cashier/orders', { skipCache: true })
+            : api.swr('/cashier/orders', {
+                onUpdate: (o) => o && setOrders((o || []).slice(0, 15))
+              })
+        ]);
 
-      setData(dashboard);
-      setOrders((allOrders || []).slice(0, 15));
-    } catch (error) {
-      show(error.message, 'error');
-    }
-  }, [api, show]);
+        if (dashboard) setData(dashboard);
+        if (allOrders) setOrders((allOrders || []).slice(0, 15));
+      } catch (error) {
+        if (!isBackground) show(error.message, 'error');
+      } finally {
+        inFlightRef.current = false;
+        setLoading(false);
+      }
+    },
+    [api, show]
+  );
 
   useEffect(() => {
-    load();
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
+    load(false);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        load(true);
+      }
+    }, 10000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        load(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [load]);
+
+  if (loading) {
+    return <DashboardSkeleton />;
+  }
 
   return (
     <div className="flex flex-col p-6 gap-6">

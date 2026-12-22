@@ -240,11 +240,12 @@ export function CustomerOrderCard({ order, myReview, onOpenReview, onOpenDetail 
 }
 
 export function CustomerOrders({ api, show, recSummary, onRefreshRecommendations }) {
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [orders, setOrders] = useState(() => api.getCached('/my/orders?period=last_30_days') || []);
+  const [loading, setLoading] = useState(() => !api.getCached('/my/orders?period=last_30_days'));
   const [loadError, setLoadError] = useState('');
   const [reviewOrder, setReviewOrder] = useState(null);
   const [detailOrder, setDetailOrder] = useState(null);
+  const inFlightRef = useRef(false);
 
   const [period, setPeriod] = useState('last_30_days');
   const [draftStart, setDraftStart] = useState('');
@@ -296,10 +297,19 @@ export function CustomerOrders({ api, show, recSummary, onRefreshRecommendations
 
   const load = useCallback(
     async (notifyChange = true, showLoader = false) => {
-      if (showLoader) setLoading(true);
+      if (inFlightRef.current) return;
+      const url = buildOrdersUrl();
+      const cached = api.getCached(url);
+      if (cached && showLoader) {
+        setOrders(cached);
+        setLoading(false);
+      } else if (showLoader && !cached) {
+        setLoading(true);
+      }
+      inFlightRef.current = true;
       setLoadError('');
       try {
-        const data = await api(buildOrdersUrl());
+        const data = await api(url, { skipCache: !showLoader });
         const list = Array.isArray(data) ? data : [];
 
         if (notifyChange && orders.length) {
@@ -318,9 +328,12 @@ export function CustomerOrders({ api, show, recSummary, onRefreshRecommendations
 
         setOrders(list);
       } catch (error) {
-        setLoadError(error.message || 'Gagal memuat riwayat pesanan.');
-        if (showLoader) show(error.message, 'error');
+        if (!cached) {
+          setLoadError(error.message || 'Gagal memuat riwayat pesanan.');
+        }
+        if (showLoader && !cached) show(error.message, 'error');
       } finally {
+        inFlightRef.current = false;
         setLoading(false);
       }
     },
@@ -329,8 +342,21 @@ export function CustomerOrders({ api, show, recSummary, onRefreshRecommendations
 
   useEffect(() => {
     load(false, true);
-    const timer = setInterval(() => load(true, false), 5000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        load(true, false);
+      }
+    }, 10000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        load(true, false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [load]);
 
   const handleSelectPeriod = (nextPeriod) => {

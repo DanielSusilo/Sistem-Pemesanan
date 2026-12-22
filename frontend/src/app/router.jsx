@@ -1,53 +1,83 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.js';
 import { useNotification } from '../contexts/NotificationContext.jsx';
+import { PageTransitionFallback } from '../components/shared/Skeletons.jsx';
 
-// Auth
+// Auth (eager for fast initial login screen)
 import { AuthPage } from '../pages/auth/AuthPage.jsx';
 
-// Layouts
+// Layouts (eager so sidebar & header never unmount on route change)
 import { CustomerLayout } from '../layouts/customer/CustomerLayout.jsx';
 import { CashierLayout } from '../layouts/cashier/CashierLayout.jsx';
 
-// Customer Pages
-import { CustomerHome } from '../pages/customer/Home.jsx';
-import { CustomerMenu } from '../pages/customer/Menu.jsx';
-import { CustomerFavorites } from '../pages/customer/Favorites.jsx';
-import { CustomerCart } from '../pages/customer/Cart.jsx';
-import { CustomerOrders } from '../pages/customer/Orders.jsx';
-import { SettingsPage } from '../pages/customer/Profile.jsx';
+// Lazy Customer Pages (code-split per route, prefetched on sidebar hover)
+const CustomerHome = lazy(() =>
+  import('../pages/customer/Home.jsx').then((m) => ({ default: m.CustomerHome }))
+);
+const CustomerMenu = lazy(() =>
+  import('../pages/customer/Menu.jsx').then((m) => ({ default: m.CustomerMenu }))
+);
+const CustomerFavorites = lazy(() =>
+  import('../pages/customer/Favorites.jsx').then((m) => ({ default: m.CustomerFavorites }))
+);
+const CustomerCart = lazy(() =>
+  import('../pages/customer/Cart.jsx').then((m) => ({ default: m.CustomerCart }))
+);
+const CustomerOrders = lazy(() =>
+  import('../pages/customer/Orders.jsx').then((m) => ({ default: m.CustomerOrders }))
+);
+const SettingsPage = lazy(() =>
+  import('../pages/customer/Profile.jsx').then((m) => ({ default: m.SettingsPage }))
+);
 
-// Cashier Pages
-import { CashierDashboard } from '../pages/cashier/CashierDashboard.jsx';
-import { CashierMenu } from '../pages/cashier/ManageMenu.jsx';
-import { CashierCategories } from '../pages/cashier/ManageCategories.jsx';
-import { CashierVariations } from '../pages/cashier/ManageVariations.jsx';
-import { CashierOrders } from '../pages/cashier/ManageOrders.jsx';
-import { ManualOrder } from '../pages/cashier/ManualOrder.jsx';
+// Lazy Cashier Pages (code-split per route, prefetched on sidebar hover)
+const CashierDashboard = lazy(() =>
+  import('../pages/cashier/CashierDashboard.jsx').then((m) => ({ default: m.CashierDashboard }))
+);
+const CashierMenu = lazy(() =>
+  import('../pages/cashier/ManageMenu.jsx').then((m) => ({ default: m.CashierMenu }))
+);
+const CashierCategories = lazy(() =>
+  import('../pages/cashier/ManageCategories.jsx').then((m) => ({ default: m.CashierCategories }))
+);
+const CashierVariations = lazy(() =>
+  import('../pages/cashier/ManageVariations.jsx').then((m) => ({ default: m.CashierVariations }))
+);
+const CashierOrders = lazy(() =>
+  import('../pages/cashier/ManageOrders.jsx').then((m) => ({ default: m.CashierOrders }))
+);
+const ManualOrder = lazy(() =>
+  import('../pages/cashier/ManualOrder.jsx').then((m) => ({ default: m.ManualOrder }))
+);
 
 function CustomerRoutes() {
   const { api, profile, logout, updateProfile } = useAuth();
   const { show } = useNotification();
 
-  const [recSummary, setRecSummary] = useState({
-    likesByMenu: {},
-    myLikedIds: [],
-    ratingsByMenu: {},
-    ordersByMenu: {},
-    storeRating: { avgRating: 0, reviewCount: 0 },
-    myReviewedOrders: {},
-    personal: { hasHistory: false, topMenuIds: [] }
-  });
-  const [recLoading, setRecLoading] = useState(true);
+  const [recSummary, setRecSummary] = useState(
+    () =>
+      api.getCached('/recommendations/summary') || {
+        likesByMenu: {},
+        myLikedIds: [],
+        ratingsByMenu: {},
+        ordersByMenu: {},
+        storeRating: { avgRating: 0, reviewCount: 0 },
+        myReviewedOrders: {},
+        personal: { hasHistory: false, topMenuIds: [] }
+      }
+  );
+  const [recLoading, setRecLoading] = useState(() => !api.getCached('/recommendations/summary'));
 
   const refreshRecommendations = useCallback(async () => {
     try {
-      const data = await api('/recommendations/summary');
-      if (data) setRecSummary(data);
+      await api.swr('/recommendations/summary', {
+        onUpdate: (data) => {
+          if (data) setRecSummary(data);
+          setRecLoading(false);
+        }
+      });
     } catch {
-      // silent fallback
-    } finally {
       setRecLoading(false);
     }
   }, [api]);
@@ -97,81 +127,80 @@ function CustomerRoutes() {
 
   return (
     <CustomerLayout profile={profile} logout={logout}>
-      <Routes>
-        <Route
-          path="/"
-          element={
-            <CustomerHome
-              api={api}
-              profile={profile}
-              show={show}
-              recSummary={recSummary}
-              recLoading={recLoading}
-              onToggleLike={toggleLike}
-            />
-          }
-        />
-        <Route
-          path="/customer"
-          element={<Navigate to="/" replace />}
-        />
-        <Route
-          path="/menu"
-          element={
-            <CustomerMenu
-              api={api}
-              show={show}
-              recSummary={recSummary}
-              onToggleLike={toggleLike}
-            />
-          }
-        />
-        <Route path="/customer/menu" element={<Navigate to="/menu" replace />} />
-        <Route
-          path="/favorit"
-          element={
-            <CustomerFavorites
-              api={api}
-              show={show}
-              recSummary={recSummary}
-              recLoading={recLoading}
-              onToggleLike={toggleLike}
-            />
-          }
-        />
-        <Route path="/customer/favorites" element={<Navigate to="/favorit" replace />} />
-        <Route
-          path="/keranjang"
-          element={<CustomerCart api={api} profile={profile} show={show} />}
-        />
-        <Route path="/customer/cart" element={<Navigate to="/keranjang" replace />} />
-        <Route path="/customer/checkout" element={<Navigate to="/keranjang" replace />} />
-        <Route
-          path="/pesanan"
-          element={
-            <CustomerOrders
-              api={api}
-              show={show}
-              recSummary={recSummary}
-              onRefreshRecommendations={refreshRecommendations}
-            />
-          }
-        />
-        <Route path="/customer/orders" element={<Navigate to="/pesanan" replace />} />
-        <Route
-          path="/pengaturan"
-          element={
-            <SettingsPage
-              api={api}
-              profile={profile}
-              show={show}
-              onProfileUpdate={updateProfile}
-            />
-          }
-        />
-        <Route path="/customer/profile" element={<Navigate to="/pengaturan" replace />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Suspense fallback={<PageTransitionFallback />}>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <CustomerHome
+                api={api}
+                profile={profile}
+                show={show}
+                recSummary={recSummary}
+                recLoading={recLoading}
+                onToggleLike={toggleLike}
+              />
+            }
+          />
+          <Route path="/customer" element={<Navigate to="/" replace />} />
+          <Route
+            path="/menu"
+            element={
+              <CustomerMenu
+                api={api}
+                show={show}
+                recSummary={recSummary}
+                onToggleLike={toggleLike}
+              />
+            }
+          />
+          <Route path="/customer/menu" element={<Navigate to="/menu" replace />} />
+          <Route
+            path="/favorit"
+            element={
+              <CustomerFavorites
+                api={api}
+                show={show}
+                recSummary={recSummary}
+                recLoading={recLoading}
+                onToggleLike={toggleLike}
+              />
+            }
+          />
+          <Route path="/customer/favorites" element={<Navigate to="/favorit" replace />} />
+          <Route
+            path="/keranjang"
+            element={<CustomerCart api={api} profile={profile} show={show} />}
+          />
+          <Route path="/customer/cart" element={<Navigate to="/keranjang" replace />} />
+          <Route path="/customer/checkout" element={<Navigate to="/keranjang" replace />} />
+          <Route
+            path="/pesanan"
+            element={
+              <CustomerOrders
+                api={api}
+                show={show}
+                recSummary={recSummary}
+                onRefreshRecommendations={refreshRecommendations}
+              />
+            }
+          />
+          <Route path="/customer/orders" element={<Navigate to="/pesanan" replace />} />
+          <Route
+            path="/pengaturan"
+            element={
+              <SettingsPage
+                api={api}
+                profile={profile}
+                show={show}
+                onProfileUpdate={updateProfile}
+              />
+            }
+          />
+          <Route path="/customer/profile" element={<Navigate to="/pengaturan" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </CustomerLayout>
   );
 }
@@ -182,21 +211,23 @@ function CashierRoutes() {
 
   return (
     <CashierLayout profile={profile} logout={logout}>
-      <Routes>
-        <Route path="/kasir" element={<CashierDashboard api={api} show={show} />} />
-        <Route path="/cashier" element={<Navigate to="/kasir" replace />} />
-        <Route path="/kasir/menu" element={<CashierMenu api={api} show={show} />} />
-        <Route path="/cashier/menu" element={<Navigate to="/kasir/menu" replace />} />
-        <Route path="/kasir/kategori" element={<CashierCategories api={api} show={show} />} />
-        <Route path="/cashier/categories" element={<Navigate to="/kasir/kategori" replace />} />
-        <Route path="/kasir/variasi" element={<CashierVariations api={api} show={show} />} />
-        <Route path="/cashier/variations" element={<Navigate to="/kasir/variasi" replace />} />
-        <Route path="/kasir/pesanan" element={<CashierOrders api={api} show={show} />} />
-        <Route path="/cashier/orders" element={<Navigate to="/kasir/pesanan" replace />} />
-        <Route path="/kasir/manual" element={<ManualOrder api={api} show={show} />} />
-        <Route path="/cashier/manual-order" element={<Navigate to="/kasir/manual" replace />} />
-        <Route path="*" element={<Navigate to="/kasir" replace />} />
-      </Routes>
+      <Suspense fallback={<PageTransitionFallback />}>
+        <Routes>
+          <Route path="/kasir" element={<CashierDashboard api={api} show={show} />} />
+          <Route path="/cashier" element={<Navigate to="/kasir" replace />} />
+          <Route path="/kasir/menu" element={<CashierMenu api={api} show={show} />} />
+          <Route path="/cashier/menu" element={<Navigate to="/kasir/menu" replace />} />
+          <Route path="/kasir/kategori" element={<CashierCategories api={api} show={show} />} />
+          <Route path="/cashier/categories" element={<Navigate to="/kasir/kategori" replace />} />
+          <Route path="/cashier/variasi" element={<CashierVariations api={api} show={show} />} />
+          <Route path="/cashier/variations" element={<Navigate to="/kasir/variasi" replace />} />
+          <Route path="/kasir/pesanan" element={<CashierOrders api={api} show={show} />} />
+          <Route path="/cashier/orders" element={<Navigate to="/kasir/pesanan" replace />} />
+          <Route path="/kasir/manual" element={<ManualOrder api={api} show={show} />} />
+          <Route path="/cashier/manual-order" element={<Navigate to="/kasir/manual" replace />} />
+          <Route path="*" element={<Navigate to="/kasir" replace />} />
+        </Routes>
+      </Suspense>
     </CashierLayout>
   );
 }

@@ -500,6 +500,51 @@ const categorySchema =
    AUTH MIDDLEWARE
 ========================================================= */
 
+const PROFILE_CACHE_TTL_MS = 60_000;
+const profileCache = new Map();
+
+function getCachedUserProfile(userId) {
+  const entry = profileCache.get(userId);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    profileCache.delete(userId);
+    return null;
+  }
+  return entry.profile;
+}
+
+function setCachedUserProfile(userId, profile) {
+  if (!userId || !profile) return;
+  profileCache.set(userId, {
+    profile,
+    expiresAt: Date.now() + PROFILE_CACHE_TTL_MS
+  });
+}
+
+async function verifyTokenIdentity(token) {
+  // Prefer getClaims() (supports cached JWKS verification for asymmetric keys,
+  // and safely falls back to Auth server when symmetric signing is used)
+  if (typeof supabase.auth.getClaims === 'function') {
+    const { data: claimsData, error: claimsError } = await supabase.auth.getClaims(token);
+    if (!claimsError && claimsData?.claims?.sub) {
+      return {
+        user: {
+          id: claimsData.claims.sub,
+          email: claimsData.claims.email || null,
+          user_metadata: claimsData.claims.user_metadata || {},
+          created_at: claimsData.claims.iat
+            ? new Date(claimsData.claims.iat * 1000).toISOString()
+            : undefined
+        },
+        error: null
+      };
+    }
+  }
+
+  const { data: userData, error: userError } = await supabase.auth.getUser(token);
+  return { user: userData?.user || null, error: userError || null };
+}
+
 async function auth(
   req,
   res,
@@ -527,17 +572,11 @@ async function auth(
         });
     }
 
-    const {
-      data: userData,
-      error: userError
-    } =
-      await supabase.auth.getUser(
-        token
-      );
+    const { user: verifiedUser, error: userError } = await verifyTokenIdentity(token);
 
     if (
       userError ||
-      !userData?.user
+      !verifiedUser?.id
     ) {
       return res
         .status(401)
@@ -550,43 +589,46 @@ async function auth(
     const client =
       db(token);
 
-    const {
-      data: profile,
-      error: profileError
-    } =
-      await client
-        .from('profiles')
-        .select(
-          `
-            id,
-            full_name,
-            phone,
-            address,
-            latitude,
-            longitude,
-            role,
-            created_at
-          `
-        )
-        .eq(
-          'id',
-          userData.user.id
-        )
-        .maybeSingle();
+    let userProfile = getCachedUserProfile(verifiedUser.id);
 
-    let userProfile = profile;
+    if (!userProfile) {
+      const {
+        data: profile
+      } =
+        await client
+          .from('profiles')
+          .select(
+            `
+              id,
+              full_name,
+              phone,
+              address,
+              latitude,
+              longitude,
+              role,
+              created_at
+            `
+          )
+          .eq(
+            'id',
+            verifiedUser.id
+          )
+          .maybeSingle();
+
+      userProfile = profile;
+    }
 
     if (!userProfile) {
       const fallbackName =
-        userData.user.user_metadata?.full_name ||
-        userData.user.email?.split('@')[0] ||
+        verifiedUser.user_metadata?.full_name ||
+        verifiedUser.email?.split('@')[0] ||
         'Pelanggan';
 
       if (supabaseAdmin) {
         const { data: adminCreated } = await supabaseAdmin
           .from('profiles')
           .upsert({
-            id: userData.user.id,
+            id: verifiedUser.id,
             full_name: fallbackName,
             role: 'customer'
           }, { onConflict: 'id' })
@@ -602,7 +644,7 @@ async function auth(
         const { data: createdProfile } = await client
           .from('profiles')
           .insert({
-            id: userData.user.id,
+            id: verifiedUser.id,
             full_name: fallbackName,
             role: 'customer'
           })
@@ -610,23 +652,27 @@ async function auth(
           .maybeSingle();
 
         userProfile = createdProfile || {
-          id: userData.user.id,
+          id: verifiedUser.id,
           full_name: fallbackName,
           phone: null,
           address: null,
           latitude: null,
           longitude: null,
           role: 'customer',
-          created_at: userData.user.created_at || new Date().toISOString()
+          created_at: verifiedUser.created_at || new Date().toISOString()
         };
       }
     }
 
     if (userProfile) {
-      userProfile.role = userProfile.role === 'cashier' ? 'cashier' : 'customer';
+      userProfile = {
+        ...userProfile,
+        role: userProfile.role === 'cashier' ? 'cashier' : 'customer'
+      };
+      setCachedUserProfile(verifiedUser.id, userProfile);
     }
 
-    req.user = userData.user;
+    req.user = verifiedUser;
     req.profile = userProfile;
 
     req.db =
@@ -1264,6 +1310,11 @@ app.put(
           });
       }
 
+      setCachedUserProfile(req.user.id, {
+        ...data,
+        role: data.role === 'cashier' ? 'cashier' : 'customer'
+      });
+
       res.json(
         data
       );
@@ -1352,23 +1403,25 @@ app.get(
     try {
       const { data, error } = await req.db
         .from('categories')
-        .select('id, name')
+        .select('*')
         .order('name');
 
       if (error) {
         return res.status(400).json({ error: error.message });
       }
 
-      // Enrich with metadata and filter active ones
+      // Enrich with metadata (DB columns + local meta fallback) and filter active ones
       const enriched = (data || []).map((cat) => {
         const meta = categoryMetaStore.get(Number(cat.id)) || {};
         return {
           id: cat.id,
           name: cat.name,
-          slug: meta.slug || toSlug(cat.name),
-          icon: meta.icon || 'Utensils',
-          status: meta.status || 'active',
-          sortOrder: typeof meta.sortOrder === 'number' ? meta.sortOrder : 0
+          slug: meta.slug || cat.slug || toSlug(cat.name),
+          icon: meta.icon || cat.icon || 'utensils',
+          status: meta.status || cat.status || 'active',
+          sortOrder: typeof meta.sortOrder === 'number'
+            ? meta.sortOrder
+            : (typeof cat.sort_order === 'number' ? cat.sort_order : 0)
         };
       }).filter((cat) => cat.status === 'active');
 
@@ -1390,7 +1443,7 @@ app.get(
   async (req, res, next) => {
     try {
       const [catsRes, menuRes] = await Promise.all([
-        req.db.from('categories').select('id, name').order('name'),
+        req.db.from('categories').select('*').order('name'),
         req.db.from('menu').select('id, category_id')
       ]);
 
@@ -1410,10 +1463,12 @@ app.get(
         return {
           id: cat.id,
           name: cat.name,
-          slug: meta.slug || toSlug(cat.name),
-          icon: meta.icon || 'Utensils',
-          status: meta.status || 'active',
-          sortOrder: typeof meta.sortOrder === 'number' ? meta.sortOrder : 0,
+          slug: meta.slug || cat.slug || toSlug(cat.name),
+          icon: meta.icon || cat.icon || 'utensils',
+          status: meta.status || cat.status || 'active',
+          sortOrder: typeof meta.sortOrder === 'number'
+            ? meta.sortOrder
+            : (typeof cat.sort_order === 'number' ? cat.sort_order : 0),
           menuCount: countMap[Number(cat.id)] || 0
         };
       });
@@ -1457,14 +1512,28 @@ app.post(
         });
       }
 
-      const { data, error } = await req.db
+      let { data, error } = await req.db
         .from('categories')
         .insert({ name: name.trim() })
         .select('id, name')
         .single();
 
+      if (error && supabaseAdmin) {
+        const adminRes = await supabaseAdmin
+          .from('categories')
+          .insert({ name: name.trim() })
+          .select('id, name')
+          .single();
+        data = adminRes.data;
+        error = adminRes.error;
+      }
+
       if (error) {
-        return res.status(400).json({ error: error.message });
+        return res.status(400).json({
+          error: error.message.includes('row-level security')
+            ? 'Gagal menyimpan kategori ke Supabase karena RLS policy categories belum mengizinkan INSERT untuk kasir. Jalankan SQL policy di supabase/schema.sql.'
+            : error.message
+        });
       }
 
       // Store metadata persistently
@@ -1478,13 +1547,21 @@ app.post(
       });
       saveCategoryMetaToFile();
 
-      // Best-effort sync to Supabase categories.icon if column exists
-      await req.db
-        .from('categories')
-        .update({ icon: icon || 'utensils' })
-        .eq('id', catId)
-        .then(() => {})
-        .catch(() => {});
+      // Best-effort sync metadata columns to Supabase if columns exist
+      try {
+        const writer = supabaseAdmin || req.db;
+        await writer
+          .from('categories')
+          .update({
+            icon: icon || 'utensils',
+            slug: catSlug,
+            status: isActive ? 'active' : 'inactive',
+            sort_order: sortOrder || 0
+          })
+          .eq('id', catId);
+      } catch {
+        // ignore if optional columns haven't been migrated yet
+      }
 
       await audit(req, 'CREATE_CATEGORY', 'categories', data.id, { name: data.name });
 
@@ -1539,12 +1616,23 @@ app.put(
         });
       }
 
-      const { data, error } = await req.db
+      let { data, error } = await req.db
         .from('categories')
         .update({ name: name.trim() })
         .eq('id', id)
         .select('id, name')
         .single();
+
+      if (error && supabaseAdmin) {
+        const adminRes = await supabaseAdmin
+          .from('categories')
+          .update({ name: name.trim() })
+          .eq('id', id)
+          .select('id, name')
+          .single();
+        data = adminRes.data;
+        error = adminRes.error;
+      }
 
       if (error) {
         return res.status(400).json({ error: error.message });
@@ -1559,13 +1647,21 @@ app.put(
       });
       saveCategoryMetaToFile();
 
-      // Best-effort sync to Supabase categories.icon if column exists
-      await req.db
-        .from('categories')
-        .update({ icon: icon || 'utensils' })
-        .eq('id', id)
-        .then(() => {})
-        .catch(() => {});
+      // Best-effort sync metadata columns to Supabase if columns exist
+      try {
+        const writer = supabaseAdmin || req.db;
+        await writer
+          .from('categories')
+          .update({
+            icon: icon || 'utensils',
+            slug: catSlug,
+            status: isActive ? 'active' : 'inactive',
+            sort_order: sortOrder || 0
+          })
+          .eq('id', id);
+      } catch {
+        // ignore if optional columns haven't been migrated yet
+      }
 
       await audit(req, 'UPDATE_CATEGORY', 'categories', data.id, { name: data.name });
 

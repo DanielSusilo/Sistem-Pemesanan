@@ -8,7 +8,7 @@ import { money } from '../../utils/formatCurrency.js';
 import { loadCart, normalizeCart, saveCart } from '../../utils/cartStorage.js';
 
 export function CustomerCart({ api, profile, show }) {
-  const [menu, setMenu] = useState([]);
+  const [menu, setMenu] = useState(() => api.getCached('/menu') || []);
   const [cart, setCart] = useState(normalizeCart(loadCart()));
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [orderNotes, setOrderNotes] = useState('');
@@ -17,8 +17,8 @@ export function CustomerCart({ api, profile, show }) {
   const navigate = useNavigate();
 
   useEffect(() => {
-    api('/menu')
-      .then((data) => setMenu(data || []))
+    api
+      .swr('/menu', { onUpdate: (data) => setMenu(data || []) })
       .catch((e) => show(e.message, 'error'));
   }, [api, show]);
 

@@ -165,12 +165,12 @@ function CategoryDropdown({ value, onChange, categories = [] }) {
 
 export function CashierVariations({ api, show }) {
   // Main data state
-  const [groups, setGroups] = useState([]);
-  const [menuList, setMenuList] = useState([]);
-  const [categoriesList, setCategoriesList] = useState([]);
+  const [groups, setGroups] = useState(() => api.getCached('/cashier/variations') || []);
+  const [menuList, setMenuList] = useState(() => api.getCached('/menu') || []);
+  const [categoriesList, setCategoriesList] = useState(() => api.getCached('/categories') || []);
 
   // Loading & error states
-  const [initialLoading, setInitialLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(() => !api.getCached('/cashier/variations'));
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -219,7 +219,8 @@ export function CashierVariations({ api, show }) {
    * isInitial: true for first mount (shows skeleton), false for background sync (keeps UI intact).
    */
   const loadAll = useCallback(async (isInitial = false) => {
-    if (isInitial) {
+    const hasCachedGroups = Boolean(api.getCached('/cashier/variations'));
+    if (isInitial && !hasCachedGroups) {
       setInitialLoading(true);
     } else {
       setIsRefreshing(true);
@@ -228,9 +229,11 @@ export function CashierVariations({ api, show }) {
 
     try {
       const [varData, menuData, catData] = await Promise.all([
-        api('/cashier/variations'),
-        api('/menu').catch(() => []),
-        api('/categories').catch(() => [])
+        isInitial
+          ? api.swr('/cashier/variations', { onUpdate: (d) => Array.isArray(d) && setGroups(d) })
+          : api('/cashier/variations', { skipCache: true }),
+        api.swr('/menu', { onUpdate: (m) => Array.isArray(m) && m.length > 0 && setMenuList(m) }).catch(() => []),
+        api.swr('/categories', { onUpdate: (c) => Array.isArray(c) && c.length > 0 && setCategoriesList(c) }).catch(() => [])
       ]);
 
       if (Array.isArray(varData)) {

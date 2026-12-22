@@ -13,12 +13,12 @@ export function CustomerFavorites({
   recLoading,
   onToggleLike
 }) {
-  const [menu, setMenu] = useState([]);
+  const [menu, setMenu] = useState(() => api.getCached('/menu') || []);
   const [variationProduct, setVariationProduct] = useState(null);
 
   useEffect(() => {
-    api('/menu')
-      .then((m) => setMenu(m || []))
+    api
+      .swr('/menu', { onUpdate: (m) => setMenu(m || []) })
       .catch((e) => show(e.message, 'error'));
   }, [api, show]);
 

@@ -12,8 +12,9 @@ export function CashierMenu({
   api,
   show
 }) {
-  const [menu, setMenu] = useState([]);
-  const [categories, setCategories] = useState([]);
+  const [menu, setMenu] = useState(() => api.getCached('/cashier/menu') || []);
+  const [categories, setCategories] = useState(() => api.getCached('/categories') || []);
+  const [loadingMenu, setLoadingMenu] = useState(() => !api.getCached('/cashier/menu'));
   const [selectedCategory, setSelectedCategory] = useState('Semua');
   const [selectedStatus, setSelectedStatus] = useState('all'); // 'all' | 'active' | 'inactive'
   const [searchQuery, setSearchQuery] = useState('');
@@ -36,17 +37,21 @@ export function CashierMenu({
   const [preview, setPreview] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const load = async () => {
+  const load = async (force = false) => {
     const [m, c] = await Promise.all([
-      api('/cashier/menu'),
-      api('/categories')
+      api.swr('/cashier/menu', { force, onUpdate: (d) => d && setMenu(d) }),
+      api.swr('/categories', { force, onUpdate: (d) => d && setCategories(d) })
     ]);
     setMenu(m || []);
     setCategories(c || []);
+    setLoadingMenu(false);
   };
 
   useEffect(() => {
-    load().catch((e) => show(e.message, 'error'));
+    load(false).catch((e) => {
+      setLoadingMenu(false);
+      show(e.message, 'error');
+    });
   }, []);
 
   const openAdd = () => {
@@ -128,7 +133,7 @@ export function CashierMenu({
 
       show(editing ? `${result.name} berhasil diperbarui.` : `${result.name} berhasil ditambahkan.`);
       setModalOpen(false);
-      await load();
+      await load(true);
     } catch (error) {
       show(error.message, 'error');
     } finally {
@@ -143,7 +148,7 @@ export function CashierMenu({
         body: JSON.stringify({ isActive: !item.is_active })
       });
       show(item.is_active ? `${item.name} dinonaktifkan.` : `${item.name} diaktifkan.`);
-      await load();
+      await load(true);
     } catch (error) {
       show(error.message, 'error');
     }
@@ -158,7 +163,7 @@ export function CashierMenu({
       });
       show(res.message || `Menu "${deleteConfirm.name}" berhasil dihapus.`);
       setDeleteConfirm(null);
-      await load();
+      await load(true);
     } catch (error) {
       show(error.message, 'error');
     } finally {

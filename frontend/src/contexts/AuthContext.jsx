@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   getOrCreateTabId,
@@ -10,8 +10,27 @@ import {
 } from '../sessionAuth.js';
 import { apiRequest } from '../services/apiClient.js';
 import { useNotification } from './NotificationContext.jsx';
+import {
+  getCachedEntry,
+  setCachedEntry,
+  getCacheTtlForPath,
+  invalidateCacheByPrefixes,
+  clearAllApiCache,
+  deduplicatedFetch
+} from '../utils/apiCache.js';
 
 const AuthContext = createContext(null);
+
+function getInvalidationPrefixes(path) {
+  if (path.startsWith('/cashier/menu')) return ['/cashier/menu', '/menu', '/recommendations/summary'];
+  if (path.startsWith('/cashier/categories')) return ['/cashier/categories', '/categories'];
+  if (path.startsWith('/cashier/variations')) return ['/cashier/variations', '/variations'];
+  if (path.startsWith('/cashier/orders') || path.startsWith('/orders')) {
+    return ['/cashier/orders', '/cashier/dashboard', '/my/orders', '/recommendations/summary'];
+  }
+  if (path.startsWith('/menu/') && path.endsWith('/like')) return ['/recommendations/summary'];
+  return [];
+}
 
 export function AuthProvider({ children }) {
   const navigate = useNavigate();
@@ -19,7 +38,9 @@ export function AuthProvider({ children }) {
 
   const [token, setToken] = useState(() => readTabToken());
   const [profile, setProfile] = useState(() => readTabProfile());
-  const [loadingProfile, setLoadingProfile] = useState(() => Boolean(readTabToken()));
+  const [loadingProfile, setLoadingProfile] = useState(
+    () => Boolean(readTabToken()) && !readTabProfile()
+  );
 
   useEffect(() => {
     getOrCreateTabId();
@@ -31,7 +52,6 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  // Tangani token dari URL hash (misalnya setelah link verifikasi email Supabase diklik)
   useEffect(() => {
     const hash = window.location.hash;
     if (hash && hash.includes('access_token')) {
@@ -54,17 +74,84 @@ export function AuthProvider({ children }) {
   }, [show]);
 
   const handleUnauthorized = useCallback(() => {
+    clearAllApiCache();
     clearTabSession();
     setToken(null);
     setProfile(null);
   }, []);
 
-  const api = useCallback(
-    (path, opt = {}) => apiRequest(path, opt, handleUnauthorized),
-    [handleUnauthorized]
-  );
+  const cacheNamespace = useMemo(() => {
+    if (profile?.id) return `${profile.id}:${profile.role || 'customer'}`;
+    if (token) return `tok:${token.slice(-12)}`;
+    return 'anon';
+  }, [profile?.id, profile?.role, token]);
+
+  const api = useMemo(() => {
+    const fn = async (path, opt = {}) => {
+      const method = String(opt.method || 'GET').toUpperCase();
+      if (method === 'GET' && !opt.skipCache) {
+        const result = await deduplicatedFetch(cacheNamespace, path, () =>
+          apiRequest(path, opt, handleUnauthorized)
+        );
+        setCachedEntry(cacheNamespace, path, result, getCacheTtlForPath(path));
+        return result;
+      }
+
+      const result = await apiRequest(path, opt, handleUnauthorized);
+      if (method !== 'GET') {
+        const prefixes = getInvalidationPrefixes(path);
+        if (prefixes.length) {
+          invalidateCacheByPrefixes(cacheNamespace, prefixes);
+        }
+      }
+      return result;
+    };
+
+    fn.getCached = (path) => {
+      const entry = getCachedEntry(cacheNamespace, path);
+      return entry ? entry.data : null;
+    };
+
+    fn.swr = async (path, { ttlMs, onUpdate, force = false } = {}) => {
+      const entry = getCachedEntry(cacheNamespace, path);
+      const now = Date.now();
+      const effectiveTtl = ttlMs ?? getCacheTtlForPath(path);
+
+      if (entry && !force) {
+        if (typeof onUpdate === 'function') {
+          onUpdate(entry.data, { fromCache: true, stale: now > entry.expiresAt });
+        }
+        // Revalidate in background if stale
+        if (now > entry.expiresAt) {
+          deduplicatedFetch(cacheNamespace, path, () => apiRequest(path, {}, handleUnauthorized))
+            .then((fresh) => {
+              setCachedEntry(cacheNamespace, path, fresh, effectiveTtl);
+              if (typeof onUpdate === 'function') {
+                onUpdate(fresh, { fromCache: false, stale: false });
+              }
+            })
+            .catch(() => {});
+        }
+        return entry.data;
+      }
+
+      const fresh = await deduplicatedFetch(cacheNamespace, path, () =>
+        apiRequest(path, {}, handleUnauthorized)
+      );
+      setCachedEntry(cacheNamespace, path, fresh, effectiveTtl);
+      if (typeof onUpdate === 'function') {
+        onUpdate(fresh, { fromCache: false, stale: false });
+      }
+      return fresh;
+    };
+
+    fn.invalidate = (prefixes) => invalidateCacheByPrefixes(cacheNamespace, prefixes);
+
+    return fn;
+  }, [cacheNamespace, handleUnauthorized]);
 
   const logout = useCallback(() => {
+    clearAllApiCache();
     clearTabSession();
     setToken(null);
     setProfile(null);
@@ -73,6 +160,7 @@ export function AuthProvider({ children }) {
 
   const handleLogin = useCallback(
     (s, p) => {
+      clearAllApiCache();
       saveTabSession(s, p);
       setToken(s.access_token);
       setProfile(p);
@@ -97,8 +185,11 @@ export function AuthProvider({ children }) {
     }
 
     let cancelled = false;
-    setLoadingProfile(true);
-    api('/me')
+    if (!profile) {
+      setLoadingProfile(true);
+    }
+
+    apiRequest('/me', {}, handleUnauthorized)
       .then((x) => {
         if (cancelled) return;
         if (x?.profile) {
@@ -111,6 +202,7 @@ export function AuthProvider({ children }) {
       .catch((error) => {
         if (cancelled) return;
         console.error('Gagal memuat profil:', error);
+        clearAllApiCache();
         clearTabSession();
         setToken(null);
         setProfile(null);
@@ -122,7 +214,7 @@ export function AuthProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [token, api, logout]);
+  }, [token, handleUnauthorized, logout]);
 
   return (
     <AuthContext.Provider

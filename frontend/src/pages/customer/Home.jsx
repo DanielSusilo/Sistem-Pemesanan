@@ -22,18 +22,16 @@ export function CustomerHome({
   recLoading,
   onToggleLike
 }) {
-  const [menu, setMenu] = useState([]);
-  const [categories, setCategories] = useState([]);
+  const [menu, setMenu] = useState(() => api.getCached('/menu') || []);
+  const [categories, setCategories] = useState(() => api.getCached('/categories') || []);
   const [greeting, setGreeting] = useState('Selamat datang');
   const [variationProduct, setVariationProduct] = useState(null);
 
   useEffect(() => {
-    Promise.all([api('/menu'), api('/categories')])
-      .then(([m, c]) => {
-        setMenu(m || []);
-        setCategories(c || []);
-      })
-      .catch(() => {});
+    Promise.all([
+      api.swr('/menu', { onUpdate: (m) => m && setMenu(m) }),
+      api.swr('/categories', { onUpdate: (c) => c && setCategories(c) })
+    ]).catch(() => {});
   }, [api]);
 
   useEffect(() => {

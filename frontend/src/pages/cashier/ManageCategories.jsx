@@ -9,8 +9,8 @@ export function CashierCategories({
   api,
   show
 }) {
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [categories, setCategories] = useState(() => api.getCached('/cashier/categories') || []);
+  const [loading, setLoading] = useState(() => !api.getCached('/cashier/categories'));
   const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCat, setEditingCat] = useState(null);
@@ -36,10 +36,16 @@ export function CashierCategories({
 
   const [form, setForm] = useState(emptyForm);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (force = false) => {
+    if (!categories.length) setLoading(true);
     try {
-      const data = await api('/cashier/categories');
+      const data = await api.swr('/cashier/categories', {
+        force,
+        onUpdate: (d) => {
+          if (d) setCategories(d);
+          setLoading(false);
+        }
+      });
       setCategories(data || []);
     } catch (err) {
       show(err.message, 'error');
@@ -49,7 +55,7 @@ export function CashierCategories({
   };
 
   useEffect(() => {
-    load();
+    load(false);
   }, []);
 
   const openAdd = () => {
@@ -109,23 +115,34 @@ export function CashierCategories({
       };
 
       if (editingCat) {
-        await api(`/cashier/categories/${editingCat.id}`, {
+        const updated = await api(`/cashier/categories/${editingCat.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+        if (updated?.id) {
+          setCategories((prev) =>
+            prev.map((c) => (c.id === updated.id ? { ...c, ...updated } : c))
+          );
+        }
         show(`Kategori "${payload.name}" berhasil diperbarui.`);
       } else {
-        await api('/cashier/categories', {
+        const created = await api('/cashier/categories', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+        if (created?.id) {
+          setCategories((prev) => [...prev, created]);
+        }
         show(`Kategori "${payload.name}" berhasil ditambahkan.`);
       }
 
+      if (typeof api.invalidate === 'function') {
+        api.invalidate(['/cashier/categories', '/categories']);
+      }
       setModalOpen(false);
-      await load();
+      await load(true);
     } catch (err) {
       show(err.message, 'error');
     } finally {
@@ -151,7 +168,7 @@ export function CashierCategories({
       });
       show(`Kategori "${deleteConfirm.name}" berhasil dihapus.`);
       setDeleteConfirm(null);
-      await load();
+      await load(true);
     } catch (err) {
       show(err.message, 'error');
     } finally {

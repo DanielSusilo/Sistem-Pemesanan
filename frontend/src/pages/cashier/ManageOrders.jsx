@@ -13,13 +13,14 @@ export function CashierOrders({
   api,
   show
 }) {
-  const [activeOrders, setActiveOrders] = useState([]);
-  const [historyOrders, setHistoryOrders] = useState([]);
-  const [activeLoading, setActiveLoading] = useState(true);
-  const [historyLoading, setHistoryLoading] = useState(true);
+  const [activeOrders, setActiveOrders] = useState(() => api.getCached('/cashier/orders') || []);
+  const [historyOrders, setHistoryOrders] = useState(() => api.getCached('/cashier/orders?period=today') || []);
+  const [activeLoading, setActiveLoading] = useState(() => !api.getCached('/cashier/orders'));
+  const [historyLoading, setHistoryLoading] = useState(() => !api.getCached('/cashier/orders?period=today'));
   const [historyError, setHistoryError] = useState('');
   const [activeTab, setActiveTab] = useState('active'); // 'active' | 'history'
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const activeInFlightRef = React.useRef(false);
 
   // History filter states
   const [period, setPeriod] = useState('today');
@@ -41,15 +42,18 @@ export function CashierOrders({
   };
 
   const loadActive = React.useCallback(async () => {
+    if (activeInFlightRef.current) return;
+    activeInFlightRef.current = true;
     try {
-      const data = await api('/cashier/orders');
+      const data = await api('/cashier/orders', { skipCache: true });
       setActiveOrders(Array.isArray(data) ? data : []);
     } catch (error) {
-      show(error.message, 'error');
+      if (!activeOrders.length) show(error.message, 'error');
     } finally {
+      activeInFlightRef.current = false;
       setActiveLoading(false);
     }
-  }, [api, show]);
+  }, [api, show, activeOrders.length]);
 
   const buildHistoryUrl = React.useCallback(() => {
     const params = new URLSearchParams();
@@ -92,8 +96,21 @@ export function CashierOrders({
 
   useEffect(() => {
     loadActive();
-    const timer = setInterval(loadActive, 5000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadActive();
+      }
+    }, 10000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        loadActive();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [loadActive]);
 
   useEffect(() => {
