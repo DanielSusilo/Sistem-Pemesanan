@@ -27,15 +27,15 @@ const {
   SUPABASE_SERVICE_ROLE_KEY
 } = process.env;
 
-if (
-  !SUPABASE_URL ||
-  !SUPABASE_PUBLISHABLE_KEY
-) {
-  console.error(
-    'SUPABASE_URL dan SUPABASE_PUBLISHABLE_KEY wajib diisi di backend/.env'
-  );
+const hasSupabaseConfig = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 
-  process.exit(1);
+if (!hasSupabaseConfig) {
+  console.error(
+    'SUPABASE_URL dan SUPABASE_PUBLISHABLE_KEY wajib diisi pada environment variables.'
+  );
+  if (!process.env.VERCEL) {
+    process.exit(1);
+  }
 }
 
 
@@ -116,17 +116,18 @@ const upload =
    SUPABASE
 ========================================================= */
 
-const supabase =
-  createClient(
-    SUPABASE_URL,
-    SUPABASE_PUBLISHABLE_KEY,
-    {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false
+const supabase = hasSupabaseConfig
+  ? createClient(
+      SUPABASE_URL,
+      SUPABASE_PUBLISHABLE_KEY,
+      {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false
+        }
       }
-    }
-  );
+    )
+  : null;
 
 // Admin client (service_role) — bypasses RLS, used for auto-confirm & profile creation
 const supabaseAdmin = SUPABASE_SERVICE_ROLE_KEY
@@ -759,6 +760,15 @@ const audit =
   };
 
 
+app.use((req, res, next) => {
+  if (!hasSupabaseConfig && req.path !== '/api/health') {
+    return res.status(500).json({
+      error: 'Konfigurasi SUPABASE_URL atau SUPABASE_PUBLISHABLE_KEY belum diatur di Environment Variables server.'
+    });
+  }
+  next();
+});
+
 /* =========================================================
    HEALTH
 ========================================================= */
@@ -770,7 +780,8 @@ app.get(
     res
   ) => {
     res.json({
-      ok: true,
+      ok: hasSupabaseConfig,
+      supabaseConfigured: hasSupabaseConfig,
       service:
         'Ayam Geprek Dapoer Sari',
       time:
@@ -792,6 +803,8 @@ app.post(
       const email = String(req.body.email || '').trim().toLowerCase();
       const password = String(req.body.password || '');
 
+      console.info('[AUTH/LOGIN] Request received:', { email, hasPassword: Boolean(password) });
+
       if (!email || !password) {
         return res.status(400).json({
           error: 'Silakan isi email dan kata sandi.'
@@ -801,6 +814,12 @@ app.post(
       let { data, error } = await supabase.auth.signInWithPassword({
         email,
         password
+      });
+
+      console.info('[AUTH/LOGIN] Supabase response:', {
+        ok: Boolean(data?.session?.access_token),
+        userId: data?.user?.id || null,
+        errorCode: error?.code || null
       });
 
       if (error) {
@@ -916,8 +935,18 @@ app.post(
         userProfile.role = userProfile.role === 'cashier' ? 'cashier' : 'customer';
       }
 
+      console.info('[AUTH/LOGIN] Profile resolved:', {
+        userId: data.user?.id || null,
+        hasProfile: Boolean(userProfile?.id),
+        role: userProfile?.role || null
+      });
+
       res.json({
-        session: data.session,
+        session: {
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+          expires_at: data.session.expires_at ?? null
+        },
         user: data.user,
         profile: userProfile
       });
@@ -1176,10 +1205,13 @@ app.post(
       });
 
       if (error || !data?.session) {
+        console.warn('[AUTH/REFRESH] Refresh failed:', { error: error?.message || 'no session' });
         return res.status(401).json({
           error: error?.message || 'Sesi telah berakhir. Silakan login kembali.'
         });
       }
+
+      console.info('[AUTH/REFRESH] Refresh succeeded for user:', data.user?.id || null);
 
       res.json({
         session: data.session,
@@ -1202,6 +1234,10 @@ app.get(
     req,
     res
   ) => {
+    console.info('[AUTH/ME] Verified session:', {
+      userId: req.user?.id || null,
+      role: req.profile?.role || null
+    });
 
     res.json({
 
@@ -1327,7 +1363,7 @@ app.put(
 
 
 /* =========================================================
-   CATEGORIES (CUSTOMER + CASHIER MANAGEMENT)
+   DATA FILE HELPERS (ONLY FOR ENGAGEMENT FALLBACK IF TABLES NOT YET MIGRATED)
 ========================================================= */
 
 const __serverDirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1349,42 +1385,6 @@ function getReadableDataFile(filename) {
   return getBundledDataFile(filename);
 }
 
-// Persistent metadata store for category fields (icon, slug, status, sortOrder)
-const categoryMetaStore = new Map();
-
-function loadCategoryMetaFromFile() {
-  try {
-    const filePath = getReadableDataFile('categories_meta.json');
-    if (fs.existsSync(filePath)) {
-      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      Object.entries(parsed || {}).forEach(([k, v]) => {
-        categoryMetaStore.set(Number(k), v);
-      });
-    }
-  } catch (err) {
-    console.error('Gagal membaca categories_meta.json:', err.message);
-  }
-}
-
-function saveCategoryMetaToFile() {
-  try {
-    const filePath = getWritableDataFile('categories_meta.json');
-    const dir = path.dirname(filePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    const obj = {};
-    categoryMetaStore.forEach((v, k) => {
-      obj[k] = v;
-    });
-    fs.writeFileSync(filePath, JSON.stringify(obj, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Gagal menyimpan categories_meta.json:', err.message);
-  }
-}
-
-loadCategoryMetaFromFile();
-
 // Helper to generate a slug
 function toSlug(name) {
   return String(name || '')
@@ -1395,6 +1395,34 @@ function toSlug(name) {
     .replace(/^-+|-+$/g, '');
 }
 
+function mapCategoryRow(cat, menuCount = undefined) {
+  const isActive =
+    typeof cat.is_active === 'boolean'
+      ? cat.is_active
+      : cat.status
+        ? cat.status !== 'inactive'
+        : true;
+  const result = {
+    id: cat.id,
+    name: cat.name,
+    slug: cat.slug || toSlug(cat.name),
+    icon: cat.icon || 'utensils',
+    status: isActive ? 'active' : 'inactive',
+    isActive,
+    sortOrder: typeof cat.sort_order === 'number' ? cat.sort_order : 0,
+    created_at: cat.created_at,
+    updated_at: cat.updated_at || cat.created_at
+  };
+  if (menuCount !== undefined) {
+    result.menuCount = menuCount;
+  }
+  return result;
+}
+
+/* =========================================================
+   CATEGORIES (100% SUPABASE DATABASE)
+========================================================= */
+
 // 1. Customer categories (only active categories)
 app.get(
   '/api/categories',
@@ -1404,28 +1432,27 @@ app.get(
       const { data, error } = await req.db
         .from('categories')
         .select('*')
-        .order('name');
+        .order('sort_order', { ascending: true })
+        .order('name', { ascending: true });
 
-      if (error) {
+      let rows = data;
+      if (error && error.message?.includes('sort_order')) {
+        const fallbackRes = await req.db
+          .from('categories')
+          .select('id, name, created_at')
+          .order('name', { ascending: true });
+        if (fallbackRes.error) {
+          return res.status(400).json({ error: fallbackRes.error.message });
+        }
+        rows = fallbackRes.data;
+      } else if (error) {
         return res.status(400).json({ error: error.message });
       }
 
-      // Enrich with metadata (DB columns + local meta fallback) and filter active ones
-      const enriched = (data || []).map((cat) => {
-        const meta = categoryMetaStore.get(Number(cat.id)) || {};
-        return {
-          id: cat.id,
-          name: cat.name,
-          slug: meta.slug || cat.slug || toSlug(cat.name),
-          icon: meta.icon || cat.icon || 'utensils',
-          status: meta.status || cat.status || 'active',
-          sortOrder: typeof meta.sortOrder === 'number'
-            ? meta.sortOrder
-            : (typeof cat.sort_order === 'number' ? cat.sort_order : 0)
-        };
-      }).filter((cat) => cat.status === 'active');
+      const enriched = (rows || [])
+        .map((cat) => mapCategoryRow(cat))
+        .filter((cat) => cat.status === 'active');
 
-      // Sort by sortOrder, then by name
       enriched.sort((a, b) => (a.sortOrder - b.sortOrder) || a.name.localeCompare(b.name));
 
       res.json(enriched);
@@ -1443,7 +1470,7 @@ app.get(
   async (req, res, next) => {
     try {
       const [catsRes, menuRes] = await Promise.all([
-        req.db.from('categories').select('*').order('name'),
+        req.db.from('categories').select('*').order('name', { ascending: true }),
         req.db.from('menu').select('id, category_id')
       ]);
 
@@ -1451,27 +1478,15 @@ app.get(
         return res.status(400).json({ error: catsRes.error.message });
       }
 
-      // Count menu items per category
       const countMap = {};
       (menuRes.data || []).forEach((m) => {
         const cid = Number(m.category_id);
         countMap[cid] = (countMap[cid] || 0) + 1;
       });
 
-      const list = (catsRes.data || []).map((cat) => {
-        const meta = categoryMetaStore.get(Number(cat.id)) || {};
-        return {
-          id: cat.id,
-          name: cat.name,
-          slug: meta.slug || cat.slug || toSlug(cat.name),
-          icon: meta.icon || cat.icon || 'utensils',
-          status: meta.status || cat.status || 'active',
-          sortOrder: typeof meta.sortOrder === 'number'
-            ? meta.sortOrder
-            : (typeof cat.sort_order === 'number' ? cat.sort_order : 0),
-          menuCount: countMap[Number(cat.id)] || 0
-        };
-      });
+      const list = (catsRes.data || []).map((cat) =>
+        mapCategoryRow(cat, countMap[Number(cat.id)] || 0)
+      );
 
       list.sort((a, b) => (a.sortOrder - b.sortOrder) || a.name.localeCompare(b.name));
 
@@ -1482,7 +1497,7 @@ app.get(
   }
 );
 
-// 3. Create category
+// 3. Create category (langsung simpan seluruh field ke Supabase)
 app.post(
   '/api/cashier/categories',
   auth,
@@ -1499,31 +1514,44 @@ app.post(
       }
 
       const { name, icon, slug, isActive, sortOrder } = parsed.data;
+      const cleanName = name.trim();
+      const catSlug = slug ? toSlug(slug) : toSlug(cleanName);
+      const cleanIcon = (icon || 'utensils').trim();
+      const activeFlag = Boolean(isActive);
+      const sortVal = Number(sortOrder) || 0;
 
-      // Check duplicate name
       const { data: existing } = await req.db
         .from('categories')
         .select('id, name')
-        .ilike('name', name.trim())
+        .ilike('name', cleanName)
         .maybeSingle();
 
       if (existing) {
         return res.status(400).json({
-          error: `Kategori "${name.trim()}" sudah ada.`
+          error: `Kategori "${cleanName}" sudah ada.`
         });
       }
 
+      const insertPayload = {
+        name: cleanName,
+        slug: catSlug,
+        icon: cleanIcon,
+        is_active: activeFlag,
+        sort_order: sortVal,
+        updated_at: new Date().toISOString()
+      };
+
       let { data, error } = await req.db
         .from('categories')
-        .insert({ name: name.trim() })
-        .select('id, name')
+        .insert(insertPayload)
+        .select('*')
         .single();
 
       if (error && supabaseAdmin) {
         const adminRes = await supabaseAdmin
           .from('categories')
-          .insert({ name: name.trim() })
-          .select('id, name')
+          .insert(insertPayload)
+          .select('*')
           .single();
         data = adminRes.data;
         error = adminRes.error;
@@ -1532,56 +1560,26 @@ app.post(
       if (error) {
         return res.status(400).json({
           error: error.message.includes('row-level security')
-            ? 'Gagal menyimpan kategori ke Supabase karena RLS policy categories belum mengizinkan INSERT untuk kasir. Jalankan SQL policy di supabase/schema.sql.'
+            ? 'Gagal menyimpan kategori ke Supabase karena RLS policy categories belum mengizinkan INSERT untuk kasir. Jalankan SQL migration di supabase/migrations/20261222_categories_and_variations.sql.'
             : error.message
         });
       }
 
-      // Store metadata persistently
-      const catId = Number(data.id);
-      const catSlug = slug ? toSlug(slug) : toSlug(data.name);
-      categoryMetaStore.set(catId, {
-        slug: catSlug,
-        icon: icon || 'utensils',
-        status: isActive ? 'active' : 'inactive',
-        sortOrder: sortOrder || 0
-      });
-      saveCategoryMetaToFile();
-
-      // Best-effort sync metadata columns to Supabase if columns exist
-      try {
-        const writer = supabaseAdmin || req.db;
-        await writer
-          .from('categories')
-          .update({
-            icon: icon || 'utensils',
-            slug: catSlug,
-            status: isActive ? 'active' : 'inactive',
-            sort_order: sortOrder || 0
-          })
-          .eq('id', catId);
-      } catch {
-        // ignore if optional columns haven't been migrated yet
-      }
-
-      await audit(req, 'CREATE_CATEGORY', 'categories', data.id, { name: data.name });
-
-      res.status(201).json({
-        id: data.id,
+      await audit(req, 'CREATE_CATEGORY', 'categories', data.id, {
         name: data.name,
-        slug: catSlug,
-        icon: icon || 'Utensils',
-        status: isActive ? 'active' : 'inactive',
-        sortOrder: sortOrder || 0,
-        menuCount: 0
+        slug: data.slug,
+        icon: data.icon,
+        is_active: data.is_active
       });
+
+      res.status(201).json(mapCategoryRow(data, 0));
     } catch (error) {
       next(error);
     }
   }
 );
 
-// 4. Update category
+// 4. Update category (langsung update seluruh field di Supabase)
 app.put(
   '/api/cashier/categories/:id',
   auth,
@@ -1603,78 +1601,68 @@ app.put(
       }
 
       const { name, icon, slug, isActive, sortOrder } = parsed.data;
+      const cleanName = name.trim();
+      const catSlug = slug ? toSlug(slug) : toSlug(cleanName);
+      const cleanIcon = (icon || 'utensils').trim();
+      const activeFlag = Boolean(isActive);
+      const sortVal = Number(sortOrder) || 0;
 
-      // Check if duplicate name on another category
       const { data: duplicate } = await req.db
         .from('categories')
         .select('id')
-        .ilike('name', name.trim())
+        .ilike('name', cleanName)
         .neq('id', id)
         .maybeSingle();
 
       if (duplicate) {
         return res.status(400).json({
-          error: `Kategori "${name.trim()}" sudah digunakan.`
+          error: `Kategori "${cleanName}" sudah digunakan.`
         });
       }
 
+      const updatePayload = {
+        name: cleanName,
+        slug: catSlug,
+        icon: cleanIcon,
+        is_active: activeFlag,
+        sort_order: sortVal,
+        updated_at: new Date().toISOString()
+      };
+
       let { data, error } = await req.db
         .from('categories')
-        .update({ name: name.trim() })
+        .update(updatePayload)
         .eq('id', id)
-        .select('id, name')
+        .select('*')
         .single();
 
       if (error && supabaseAdmin) {
         const adminRes = await supabaseAdmin
           .from('categories')
-          .update({ name: name.trim() })
+          .update(updatePayload)
           .eq('id', id)
-          .select('id, name')
+          .select('*')
           .single();
         data = adminRes.data;
         error = adminRes.error;
       }
 
       if (error) {
-        return res.status(400).json({ error: error.message });
+        return res.status(400).json({
+          error: error.message.includes('row-level security')
+            ? 'Gagal memperbarui kategori karena RLS policy categories belum mengizinkan UPDATE untuk kasir.'
+            : error.message
+        });
       }
 
-      const catSlug = slug ? toSlug(slug) : toSlug(data.name);
-      categoryMetaStore.set(id, {
-        slug: catSlug,
-        icon: icon || 'utensils',
-        status: isActive ? 'active' : 'inactive',
-        sortOrder: sortOrder || 0
-      });
-      saveCategoryMetaToFile();
-
-      // Best-effort sync metadata columns to Supabase if columns exist
-      try {
-        const writer = supabaseAdmin || req.db;
-        await writer
-          .from('categories')
-          .update({
-            icon: icon || 'utensils',
-            slug: catSlug,
-            status: isActive ? 'active' : 'inactive',
-            sort_order: sortOrder || 0
-          })
-          .eq('id', id);
-      } catch {
-        // ignore if optional columns haven't been migrated yet
-      }
-
-      await audit(req, 'UPDATE_CATEGORY', 'categories', data.id, { name: data.name });
-
-      res.json({
-        id: data.id,
+      await audit(req, 'UPDATE_CATEGORY', 'categories', data.id, {
         name: data.name,
-        slug: catSlug,
-        icon: icon || 'Utensils',
-        status: isActive ? 'active' : 'inactive',
-        sortOrder: sortOrder || 0
+        slug: data.slug,
+        icon: data.icon,
+        is_active: data.is_active
       });
+
+      res.json(mapCategoryRow(data));
     } catch (error) {
       next(error);
     }
@@ -1693,7 +1681,6 @@ app.delete(
         return res.status(400).json({ error: 'ID kategori tidak valid.' });
       }
 
-      // Check if category is used by any menu items
       const { data: menuList, error: menuErr } = await req.db
         .from('menu')
         .select('id, name')
@@ -1731,8 +1718,6 @@ app.delete(
         });
       }
 
-      categoryMetaStore.delete(id);
-      saveCategoryMetaToFile();
       await audit(req, 'DELETE_CATEGORY', 'categories', id);
 
       res.json({ success: true, message: 'Kategori berhasil dihapus.' });
@@ -1743,102 +1728,73 @@ app.delete(
 );
 
 /* =========================================================
-   VARIATION GROUPS & OPTIONS (CUSTOMER + CASHIER)
+   VARIATION GROUPS & OPTIONS (100% SUPABASE: addon_groups, addons, menu_addons)
 ========================================================= */
 
-function loadVariationsFromFile() {
-  try {
-    const filePath = getReadableDataFile('variations.json');
-    if (fs.existsSync(filePath)) {
-      const content = fs.readFileSync(filePath, 'utf8');
-      const parsed = JSON.parse(content);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
-      }
-    }
-  } catch (err) {
-    console.error('Gagal membaca variations.json:', err.message);
+function formatVariationMigrationError(err) {
+  const msg = String(err?.message || '');
+  if (isMissingTableError(err)) {
+    return 'Tabel addon_groups / addons / menu_addons belum tersedia di Supabase. Jalankan SQL migration supabase/migrations/20261222_categories_and_variations.sql di Supabase SQL Editor.';
   }
-  return [
-    {
-      id: 'spice_level',
-      name: 'Level Pedas',
-      description: 'Pedasnya mau seberapa? 🌶',
-      type: 'single',
-      required: true,
-      status: 'active',
-      sortOrder: 1,
-      options: [
-        { id: 'tidak_pedas', name: 'Tidak Pedas', icon: '🌿', price: 0, desc: 'Tanpa sambal pedas', status: 'active', sortOrder: 1 },
-        { id: 'sedang', name: 'Sedang', icon: '🔥', price: 0, desc: 'Sedikit pedas, cocok semua', status: 'active', sortOrder: 2 },
-        { id: 'pedas', name: 'Pedas', icon: '🔥🔥', price: 1000, desc: 'Pedas nampol!', status: 'active', sortOrder: 3 },
-        { id: 'extra_pedas', name: 'Extra Pedas', icon: '🔥🔥🔥', price: 2000, desc: 'Berani pedas banget?', status: 'active', sortOrder: 4 },
-      ]
-    },
-    {
-      id: 'toppings',
-      name: 'Topping',
-      description: 'Pilihan topping lezat untuk menu Anda',
-      type: 'multiple',
-      required: false,
-      status: 'active',
-      sortOrder: 2,
-      options: [
-        { id: 'cheese', name: 'Keju', icon: '🧀', price: 4000, desc: '', status: 'active', sortOrder: 1, productIds: [2, 4, 6] },
-        { id: 'mayonnaise', name: 'Mayonaise', icon: '🥛', price: 3000, desc: '', status: 'active', sortOrder: 2, productIds: [2, 4, 6] },
-        { id: 'hot_lava', name: 'Hot Lava', icon: '🌋', price: 5000, desc: '', status: 'active', sortOrder: 3, productIds: [2, 4, 6] },
-        { id: 'sambal_matah', name: 'Sambal Matah', icon: '🌶', price: 3000, desc: '', status: 'active', sortOrder: 4, productIds: [2, 4, 6] },
-      ]
-    },
-    {
-      id: 'add_ons',
-      name: 'Add On',
-      description: 'Pilihan pelengkap dan ekstra spesial',
-      type: 'multiple',
-      required: false,
-      status: 'active',
-      sortOrder: 3,
-      options: [
-        { id: 'addon_keju', name: 'Keju', icon: '🧀', price: 4000, desc: 'Ekstra keju parut / lumer', status: 'active', sortOrder: 1, productIds: [2, 4, 6] },
-        { id: 'addon_mayonaise', name: 'Mayonaise', icon: '🥛', price: 3000, desc: 'Saus mayonaise creamy', status: 'active', sortOrder: 2, productIds: [2, 4, 6] },
-        { id: 'addon_hot_lava', name: 'Hot Lava', icon: '🌋', price: 5000, desc: 'Saus hot lava pedas gurih', status: 'active', sortOrder: 3, productIds: [2, 4, 6] },
-        { id: 'addon_sambal_matah', name: 'Sambal Matah', icon: '🌶', price: 3000, desc: 'Sambal matah bali wangi', status: 'active', sortOrder: 4, productIds: [2, 4, 6] },
-        { id: 'addon_telur', name: 'Telur', icon: '🥚', price: 4000, desc: 'Telur ceplok / dadar gurih', status: 'active', sortOrder: 5, productIds: [2, 4, 6] },
-        { id: 'addon_extra_sambal', name: 'Extra Sambal', icon: '🌶️', price: 2000, desc: 'Porsi sambal dobel', status: 'inactive', sortOrder: 6, productIds: [2, 4, 6] },
-      ]
-    },
-    {
-      id: 'side_menus',
-      name: 'Menu Pendamping',
-      description: 'Mau sekalian minuman atau pelengkap?',
-      type: 'single',
-      required: false,
-      status: 'active',
-      sortOrder: 4,
-      options: [
-        { id: 'iced_tea', name: 'Es Teh Manis', icon: '🧋', price: 5000, desc: '', status: 'active', sortOrder: 1, productIds: [2, 4, 6] },
-        { id: 'orange_ice', name: 'Es Jeruk', icon: '🍊', price: 6000, desc: '', status: 'active', sortOrder: 2, productIds: [2, 4, 6] },
-        { id: 'lemon_tea', name: 'Lemon Tea', icon: '🍋', price: 6000, desc: '', status: 'active', sortOrder: 3, productIds: [2, 4, 6] },
-        { id: 'milo', name: 'Milo', icon: '🥛', price: 8000, desc: '', status: 'active', sortOrder: 4, productIds: [2, 4, 6] },
-      ]
-    }
-  ];
+  return msg || 'Terjadi kesalahan pada database variasi menu.';
 }
 
-function saveVariationsToFile(data) {
-  try {
-    const filePath = getWritableDataFile('variations.json');
-    const dir = path.dirname(filePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
-  } catch (err) {
-    console.error('Gagal menyimpan variations.json:', err.message);
-  }
-}
+async function fetchVariationGroupsFromDb(client) {
+  const [groupsRes, addonsRes, relRes] = await Promise.all([
+    client.from('addon_groups').select('*').order('sort_order', { ascending: true }),
+    client.from('addons').select('*').order('sort_order', { ascending: true }),
+    client.from('menu_addons').select('menu_id, addon_id')
+  ]);
 
-let variationGroupsStore = loadVariationsFromFile();
+  if (groupsRes.error) throw groupsRes.error;
+  if (addonsRes.error) throw addonsRes.error;
+  if (relRes.error) throw relRes.error;
+
+  const productIdsByAddonDbId = new Map();
+  for (const rel of relRes.data || []) {
+    const aid = Number(rel.addon_id);
+    const mid = Number(rel.menu_id);
+    if (!productIdsByAddonDbId.has(aid)) {
+      productIdsByAddonDbId.set(aid, []);
+    }
+    productIdsByAddonDbId.get(aid).push(mid);
+  }
+
+  const optionsByGroupId = new Map();
+  for (const row of addonsRes.data || []) {
+    const gid = row.group_id || row.group_type || 'add_ons';
+    if (!optionsByGroupId.has(gid)) {
+      optionsByGroupId.set(gid, []);
+    }
+    const optKey = row.option_key || String(row.id);
+    optionsByGroupId.get(gid).push({
+      id: optKey,
+      dbId: row.id,
+      name: row.name,
+      icon: row.icon || 'sparkles',
+      image_url: row.image_url || null,
+      price: Number(row.price || 0),
+      desc: row.description || '',
+      status: row.is_active === false ? 'inactive' : 'active',
+      sortOrder: Number(row.sort_order ?? 1),
+      productIds: productIdsByAddonDbId.get(Number(row.id)) || []
+    });
+  }
+
+  return (groupsRes.data || [])
+    .map((g) => ({
+      id: g.id,
+      name: g.name,
+      description: g.description || '',
+      icon: g.icon || 'layers',
+      type: g.selection_type === 'multiple' ? 'multiple' : 'single',
+      required: Boolean(g.is_required),
+      status: g.is_active === false ? 'inactive' : 'active',
+      sortOrder: Number(g.sort_order ?? 1),
+      options: (optionsByGroupId.get(g.id) || []).sort((a, b) => a.sortOrder - b.sortOrder)
+    }))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+}
 
 // Customer: get active variations (optionally filtered by productId)
 app.get(
@@ -1849,19 +1805,19 @@ app.get(
       const { productId } = req.query;
       const targetId = productId ? Number(productId) : null;
 
-      const activeGroups = variationGroupsStore
-        .filter(g => g.status === 'active')
-        .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
-        .map(g => {
-          let options = (g.options || []).filter(o => o.status === 'active');
+      const allGroups = await fetchVariationGroupsFromDb(req.db);
+
+      const activeGroups = allGroups
+        .filter((g) => g.status === 'active')
+        .map((g) => {
+          let options = (g.options || []).filter((o) => o.status === 'active');
           if (targetId) {
-            options = options.filter(o => {
+            options = options.filter((o) => {
               if (Array.isArray(o.productIds) && o.productIds.length > 0) {
                 return o.productIds.map(Number).includes(targetId);
               }
-              // If group is add_ons or toppings and option has no assigned product, don't show on this product
               if (g.id === 'add_ons' || g.id === 'toppings') {
-                return Array.isArray(o.productIds) && o.productIds.map(Number).includes(targetId);
+                return false;
               }
               return true;
             });
@@ -1871,11 +1827,11 @@ app.get(
             options: options.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0))
           };
         })
-        .filter(g => (g.options || []).length > 0);
+        .filter((g) => (g.options || []).length > 0);
 
       res.json(activeGroups);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: formatVariationMigrationError(err) });
     }
   }
 );
@@ -1887,9 +1843,10 @@ app.get(
   allow('cashier'),
   async (req, res) => {
     try {
-      res.json(variationGroupsStore);
+      const allGroups = await fetchVariationGroupsFromDb(req.db);
+      res.json(allGroups);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: formatVariationMigrationError(err) });
     }
   }
 );
@@ -1901,37 +1858,57 @@ app.post(
   allow('cashier'),
   async (req, res) => {
     try {
-      const { id, name, description, icon, type, required, status, sortOrder, options } = req.body;
+      const { id, name, description, icon, type, required, status, sortOrder } = req.body;
       if (!name || !name.trim()) {
         return res.status(400).json({ error: 'Nama kelompok variasi wajib diisi.' });
       }
 
-      const groupId = id || toSlug(name) || ('group_' + Date.now());
-      const existingIdx = variationGroupsStore.findIndex(g => g.id === groupId);
+      const groupId = id ? String(id).trim() : (toSlug(name) || `group_${Date.now()}`);
+      const isEdit = Boolean(id);
 
-      const groupData = {
+      const upsertPayload = {
         id: groupId,
         name: name.trim(),
         description: description ? description.trim() : '',
-        icon: icon !== undefined ? String(icon || 'layers') : (existingIdx >= 0 ? (variationGroupsStore[existingIdx].icon || 'layers') : 'layers'),
-        type: type === 'multiple' ? 'multiple' : 'single',
-        required: Boolean(required),
-        status: status === 'inactive' ? 'inactive' : 'active',
-        sortOrder: Number(sortOrder) || (existingIdx >= 0 ? variationGroupsStore[existingIdx].sortOrder : variationGroupsStore.length + 1),
-        options: Array.isArray(options) ? options : (existingIdx >= 0 ? variationGroupsStore[existingIdx].options : [])
+        icon: icon !== undefined ? String(icon || 'layers') : 'layers',
+        selection_type: type === 'multiple' ? 'multiple' : 'single',
+        is_required: Boolean(required),
+        is_active: status !== 'inactive',
+        sort_order: Number(sortOrder) || 1,
+        updated_at: new Date().toISOString()
       };
 
-      if (existingIdx >= 0) {
-        variationGroupsStore[existingIdx] = groupData;
-      } else {
-        variationGroupsStore.push(groupData);
+      const { data: savedGroup, error: grpErr } = await req.db
+        .from('addon_groups')
+        .upsert(upsertPayload, { onConflict: 'id' })
+        .select('*')
+        .single();
+
+      if (grpErr) {
+        return res.status(400).json({ error: formatVariationMigrationError(grpErr) });
       }
 
-      saveVariationsToFile(variationGroupsStore);
-      await audit(req, existingIdx >= 0 ? 'UPDATE_VARIATION_GROUP' : 'CREATE_VARIATION_GROUP', 'variations', groupId, { name });
-      res.status(existingIdx >= 0 ? 200 : 201).json(groupData);
+      const allGroups = await fetchVariationGroupsFromDb(req.db);
+      const fullGroup = allGroups.find((g) => g.id === savedGroup.id) || {
+        id: savedGroup.id,
+        name: savedGroup.name,
+        description: savedGroup.description || '',
+        icon: savedGroup.icon || 'layers',
+        type: savedGroup.selection_type,
+        required: Boolean(savedGroup.is_required),
+        status: savedGroup.is_active ? 'active' : 'inactive',
+        sortOrder: Number(savedGroup.sort_order || 1),
+        options: []
+      };
+
+      await audit(req, isEdit ? 'UPDATE_VARIATION_GROUP' : 'CREATE_VARIATION_GROUP', 'addon_groups', null, {
+        groupId,
+        name: savedGroup.name
+      });
+
+      res.status(isEdit ? 200 : 201).json(fullGroup);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: formatVariationMigrationError(err) });
     }
   }
 );
@@ -1944,17 +1921,24 @@ app.delete(
   async (req, res) => {
     try {
       const { id } = req.params;
-      variationGroupsStore = variationGroupsStore.filter(g => g.id !== id);
-      saveVariationsToFile(variationGroupsStore);
-      await audit(req, 'DELETE_VARIATION_GROUP', 'variations', id);
+      const { error: delErr } = await req.db
+        .from('addon_groups')
+        .delete()
+        .eq('id', id);
+
+      if (delErr) {
+        return res.status(400).json({ error: formatVariationMigrationError(delErr) });
+      }
+
+      await audit(req, 'DELETE_VARIATION_GROUP', 'addon_groups', null, { groupId: id });
       res.json({ success: true, message: 'Kelompok variasi berhasil dihapus.' });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: formatVariationMigrationError(err) });
     }
   }
 );
 
-// Cashier: create or update option
+// Cashier: create or update option + sync menu_addons relations
 app.post(
   '/api/cashier/variations/group/:groupId/option',
   auth,
@@ -1964,44 +1948,101 @@ app.post(
       const { groupId } = req.params;
       const { id, name, icon, image_url, price, desc, status, sortOrder, productIds } = req.body;
 
-      const group = variationGroupsStore.find(g => g.id === groupId);
-      if (!group) {
-        return res.status(404).json({ error: 'Kelompok variasi tidak ditemukan.' });
-      }
-
       if (!name || !name.trim()) {
         return res.status(400).json({ error: 'Nama opsi variasi wajib diisi.' });
       }
 
-      const optId = id || toSlug(name) || ('opt_' + Date.now());
-      if (!Array.isArray(group.options)) {
-        group.options = [];
+      const { data: groupRow, error: grpCheckErr } = await req.db
+        .from('addon_groups')
+        .select('id')
+        .eq('id', groupId)
+        .maybeSingle();
+
+      if (grpCheckErr) {
+        return res.status(400).json({ error: formatVariationMigrationError(grpCheckErr) });
+      }
+      if (!groupRow) {
+        return res.status(404).json({ error: 'Kelompok variasi tidak ditemukan.' });
       }
 
-      const existingIdx = group.options.findIndex(o => o.id === optId);
-      const optData = {
-        id: optId,
+      const optKey = id ? String(id).trim() : (toSlug(name) || `opt_${Date.now()}`);
+      const isEdit = Boolean(id);
+
+      const upsertOptionPayload = {
+        group_id: groupId,
+        option_key: optKey,
         name: name.trim(),
-        icon: icon || '✨',
+        icon: icon ? String(icon).trim() : 'sparkles',
         image_url: image_url ? String(image_url).trim() : null,
         price: Number(price) >= 0 ? Number(price) : 0,
-        desc: desc ? desc.trim() : '',
-        status: status === 'inactive' ? 'inactive' : 'active',
-        sortOrder: Number(sortOrder) || (existingIdx >= 0 ? group.options[existingIdx].sortOrder : group.options.length + 1),
-        productIds: Array.isArray(productIds) ? productIds.map(Number).filter(n => !isNaN(n)) : []
+        description: desc ? desc.trim() : '',
+        group_type: groupId,
+        is_active: status !== 'inactive',
+        sort_order: Number(sortOrder) || 1,
+        updated_at: new Date().toISOString()
       };
 
-      if (existingIdx >= 0) {
-        group.options[existingIdx] = optData;
-      } else {
-        group.options.push(optData);
+      const { data: savedOpt, error: optErr } = await req.db
+        .from('addons')
+        .upsert(upsertOptionPayload, { onConflict: 'group_id,option_key' })
+        .select('*')
+        .single();
+
+      if (optErr) {
+        return res.status(400).json({ error: formatVariationMigrationError(optErr) });
       }
 
-      saveVariationsToFile(variationGroupsStore);
-      await audit(req, existingIdx >= 0 ? 'UPDATE_VARIATION_OPTION' : 'CREATE_VARIATION_OPTION', 'variations', optId, { groupId, name });
-      res.status(existingIdx >= 0 ? 200 : 201).json(optData);
+      // Sinkronkan relasi menu_addons
+      const cleanProductIds = Array.isArray(productIds)
+        ? Array.from(new Set(productIds.map(Number).filter((n) => Number.isInteger(n) && n > 0)))
+        : [];
+
+      const { error: delRelErr } = await req.db
+        .from('menu_addons')
+        .delete()
+        .eq('addon_id', savedOpt.id);
+
+      if (delRelErr) {
+        return res.status(400).json({ error: formatVariationMigrationError(delRelErr) });
+      }
+
+      if (cleanProductIds.length > 0) {
+        const relRows = cleanProductIds.map((pid) => ({
+          menu_id: pid,
+          addon_id: savedOpt.id
+        }));
+        const { error: insRelErr } = await req.db
+          .from('menu_addons')
+          .insert(relRows);
+
+        if (insRelErr) {
+          return res.status(400).json({ error: formatVariationMigrationError(insRelErr) });
+        }
+      }
+
+      const responseOption = {
+        id: savedOpt.option_key || String(savedOpt.id),
+        dbId: savedOpt.id,
+        name: savedOpt.name,
+        icon: savedOpt.icon || 'sparkles',
+        image_url: savedOpt.image_url || null,
+        price: Number(savedOpt.price || 0),
+        desc: savedOpt.description || '',
+        status: savedOpt.is_active ? 'active' : 'inactive',
+        sortOrder: Number(savedOpt.sort_order || 1),
+        productIds: cleanProductIds
+      };
+
+      await audit(req, isEdit ? 'UPDATE_VARIATION_OPTION' : 'CREATE_VARIATION_OPTION', 'addons', savedOpt.id, {
+        groupId,
+        optionKey: optKey,
+        name: savedOpt.name,
+        productCount: cleanProductIds.length
+      });
+
+      res.status(isEdit ? 200 : 201).json(responseOption);
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: formatVariationMigrationError(err) });
     }
   }
 );
@@ -2014,22 +2055,60 @@ app.patch(
   async (req, res) => {
     try {
       const { groupId, optId } = req.params;
-      const group = variationGroupsStore.find(g => g.id === groupId);
-      if (!group) {
-        return res.status(404).json({ error: 'Kelompok variasi tidak ditemukan.' });
-      }
 
-      const opt = (group.options || []).find(o => o.id === optId);
-      if (!opt) {
+      const { data: optRow, error: findErr } = await req.db
+        .from('addons')
+        .select('*')
+        .eq('group_id', groupId)
+        .eq('option_key', optId)
+        .maybeSingle();
+
+      if (findErr) {
+        return res.status(400).json({ error: formatVariationMigrationError(findErr) });
+      }
+      if (!optRow) {
         return res.status(404).json({ error: 'Opsi variasi tidak ditemukan.' });
       }
 
-      opt.status = opt.status === 'active' ? 'inactive' : 'active';
-      saveVariationsToFile(variationGroupsStore);
-      await audit(req, 'TOGGLE_VARIATION_OPTION_STATUS', 'variations', optId, { groupId, status: opt.status });
-      res.json({ success: true, option: opt });
+      const nextActive = !optRow.is_active;
+      const { data: updatedOpt, error: updErr } = await req.db
+        .from('addons')
+        .update({ is_active: nextActive, updated_at: new Date().toISOString() })
+        .eq('id', optRow.id)
+        .select('*')
+        .single();
+
+      if (updErr) {
+        return res.status(400).json({ error: formatVariationMigrationError(updErr) });
+      }
+
+      const { data: rels } = await req.db
+        .from('menu_addons')
+        .select('menu_id')
+        .eq('addon_id', updatedOpt.id);
+
+      const responseOption = {
+        id: updatedOpt.option_key || String(updatedOpt.id),
+        dbId: updatedOpt.id,
+        name: updatedOpt.name,
+        icon: updatedOpt.icon || 'sparkles',
+        image_url: updatedOpt.image_url || null,
+        price: Number(updatedOpt.price || 0),
+        desc: updatedOpt.description || '',
+        status: updatedOpt.is_active ? 'active' : 'inactive',
+        sortOrder: Number(updatedOpt.sort_order || 1),
+        productIds: (rels || []).map((r) => Number(r.menu_id))
+      };
+
+      await audit(req, 'TOGGLE_VARIATION_OPTION_STATUS', 'addons', updatedOpt.id, {
+        groupId,
+        optionKey: optId,
+        is_active: updatedOpt.is_active
+      });
+
+      res.json({ success: true, option: responseOption });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: formatVariationMigrationError(err) });
     }
   }
 );
@@ -2042,17 +2121,38 @@ app.delete(
   async (req, res) => {
     try {
       const { groupId, optId } = req.params;
-      const group = variationGroupsStore.find(g => g.id === groupId);
-      if (!group) {
-        return res.status(404).json({ error: 'Kelompok variasi tidak ditemukan.' });
+
+      const { data: optRow, error: findErr } = await req.db
+        .from('addons')
+        .select('id')
+        .eq('group_id', groupId)
+        .eq('option_key', optId)
+        .maybeSingle();
+
+      if (findErr) {
+        return res.status(400).json({ error: formatVariationMigrationError(findErr) });
+      }
+      if (!optRow) {
+        return res.status(404).json({ error: 'Opsi variasi tidak ditemukan.' });
       }
 
-      group.options = (group.options || []).filter(o => o.id !== optId);
-      saveVariationsToFile(variationGroupsStore);
-      await audit(req, 'DELETE_VARIATION_OPTION', 'variations', optId, { groupId });
+      const { error: delErr } = await req.db
+        .from('addons')
+        .delete()
+        .eq('id', optRow.id);
+
+      if (delErr) {
+        return res.status(400).json({ error: formatVariationMigrationError(delErr) });
+      }
+
+      await audit(req, 'DELETE_VARIATION_OPTION', 'addons', optRow.id, {
+        groupId,
+        optionKey: optId
+      });
+
       res.json({ success: true, message: 'Opsi variasi berhasil dihapus.' });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(500).json({ error: formatVariationMigrationError(err) });
     }
   }
 );
@@ -2619,6 +2719,10 @@ app.patch(
         }
       );
 
+
+      if (parsed.data.status === 'completed') {
+        invalidateRecAggregateCache();
+      }
 
       res.json(
         data
@@ -3937,6 +4041,10 @@ app.patch(
       );
 
 
+      if (parsed.data.status === 'completed') {
+        invalidateRecAggregateCache();
+      }
+
       res.json(
         data
       );
@@ -4171,24 +4279,92 @@ const orderReviewSchema = z.object({
     .min(1)
 });
 
+const REC_AGGREGATE_TTL_MS = 30_000;
+let recAggregateCache = null;
+
+function invalidateRecAggregateCache() {
+  recAggregateCache = null;
+}
+
 app.get('/api/recommendations/summary', auth, async (req, res, next) => {
   try {
     const userId = req.user.id;
     const fallback = loadEngagementFallback();
 
-    // 1. Likes
-    let allLikes = [];
-    const { data: dbLikes, error: likesErr } = await req.db
-      .from('menu_likes')
-      .select('user_id, product_id');
-    if (likesErr) {
-      if (!isMissingTableError(likesErr)) {
-        return res.status(400).json({ error: likesErr.message });
-      }
-      allLikes = fallback.likes;
+    // Jalankan query per-user (myOrders) secara paralel bersama query agregat jika cache kadaluarsa
+    const now = Date.now();
+    const hasValidAggCache = recAggregateCache && now < recAggregateCache.expiresAt;
+
+    const myOrdersPromise = req.db
+      .from('orders')
+      .select('id, order_items(menu_id, quantity)')
+      .eq('customer_id', userId)
+      .eq('status', 'completed');
+
+    let aggData = recAggregateCache?.data || null;
+    let myOrdersRes;
+
+    if (hasValidAggCache) {
+      myOrdersRes = await myOrdersPromise;
     } else {
-      allLikes = dbLikes || [];
+      const [likesRes, storeRevRes, prodRevRes, rpcRes, ordersRes] = await Promise.all([
+        req.db.from('menu_likes').select('user_id, product_id'),
+        req.db.from('store_reviews').select('user_id, order_id, rating, review, updated_at'),
+        req.db.from('product_reviews').select('product_id, rating'),
+        req.db.rpc('get_completed_order_item_counts'),
+        myOrdersPromise
+      ]);
+      myOrdersRes = ordersRes;
+
+      if (likesRes.error && !isMissingTableError(likesRes.error)) {
+        return res.status(400).json({ error: likesRes.error.message });
+      }
+      if (storeRevRes.error && !isMissingTableError(storeRevRes.error)) {
+        return res.status(400).json({ error: storeRevRes.error.message });
+      }
+      if (prodRevRes.error && !isMissingTableError(prodRevRes.error)) {
+        return res.status(400).json({ error: prodRevRes.error.message });
+      }
+
+      const allLikes = likesRes.error ? fallback.likes : (likesRes.data || []);
+      const allStoreReviews = storeRevRes.error ? fallback.storeReviews : (storeRevRes.data || []);
+      const allProductReviews = prodRevRes.error ? fallback.productReviews : (prodRevRes.data || []);
+
+      const ordersByMenu = {};
+      if (!rpcRes.error && Array.isArray(rpcRes.data)) {
+        for (const row of rpcRes.data) {
+          ordersByMenu[Number(row.menu_id)] = Number(row.total_ordered || 0);
+        }
+      } else if (supabaseAdmin) {
+        const { data: adminItems } = await supabaseAdmin
+          .from('order_items')
+          .select('menu_id, quantity, orders!inner(status)')
+          .eq('orders.status', 'completed');
+        for (const item of adminItems || []) {
+          const pid = Number(item.menu_id);
+          ordersByMenu[pid] = (ordersByMenu[pid] || 0) + Number(item.quantity || 0);
+        }
+      } else {
+        const { data: ownCompleted } = await req.db
+          .from('orders')
+          .select('id, status, order_items(menu_id, quantity)')
+          .eq('status', 'completed');
+        for (const ord of ownCompleted || []) {
+          for (const item of ord.order_items || []) {
+            const pid = Number(item.menu_id);
+            ordersByMenu[pid] = (ordersByMenu[pid] || 0) + Number(item.quantity || 0);
+          }
+        }
+      }
+
+      aggData = { allLikes, allStoreReviews, allProductReviews, ordersByMenu };
+      recAggregateCache = {
+        data: aggData,
+        expiresAt: Date.now() + REC_AGGREGATE_TTL_MS
+      };
     }
+
+    const { allLikes, allStoreReviews, allProductReviews, ordersByMenu } = aggData;
 
     const likesByMenu = {};
     const myLikedSet = new Set();
@@ -4199,20 +4375,6 @@ app.get('/api/recommendations/summary', auth, async (req, res, next) => {
       if (row.user_id === userId) {
         myLikedSet.add(pid);
       }
-    }
-
-    // 2. Store Reviews
-    let allStoreReviews = [];
-    const { data: dbStoreReviews, error: storeRevErr } = await req.db
-      .from('store_reviews')
-      .select('user_id, order_id, rating, review, updated_at');
-    if (storeRevErr) {
-      if (!isMissingTableError(storeRevErr)) {
-        return res.status(400).json({ error: storeRevErr.message });
-      }
-      allStoreReviews = fallback.storeReviews;
-    } else {
-      allStoreReviews = dbStoreReviews || [];
     }
 
     let storeSum = 0;
@@ -4235,20 +4397,6 @@ app.get('/api/recommendations/summary', auth, async (req, res, next) => {
       reviewCount: allStoreReviews.length
     };
 
-    // 3. Product Reviews
-    let allProductReviews = [];
-    const { data: dbProdReviews, error: prodRevErr } = await req.db
-      .from('product_reviews')
-      .select('product_id, rating');
-    if (prodRevErr) {
-      if (!isMissingTableError(prodRevErr)) {
-        return res.status(400).json({ error: prodRevErr.message });
-      }
-      allProductReviews = fallback.productReviews;
-    } else {
-      allProductReviews = dbProdReviews || [];
-    }
-
     const ratingAcc = {};
     for (const r of allProductReviews) {
       const pid = Number(r.product_id);
@@ -4265,47 +4413,11 @@ app.get('/api/recommendations/summary', auth, async (req, res, next) => {
       };
     }
 
-    // 4. Completed Order Counts (aggregate across all customers safely)
-    const ordersByMenu = {};
-    const { data: rpcCounts, error: rpcErr } = await req.db.rpc(
-      'get_completed_order_item_counts'
-    );
-    if (!rpcErr && Array.isArray(rpcCounts)) {
-      for (const row of rpcCounts) {
-        ordersByMenu[Number(row.menu_id)] = Number(row.total_ordered || 0);
-      }
-    } else if (supabaseAdmin) {
-      const { data: adminItems } = await supabaseAdmin
-        .from('order_items')
-        .select('menu_id, quantity, orders!inner(status)')
-        .eq('orders.status', 'completed');
-      for (const item of adminItems || []) {
-        const pid = Number(item.menu_id);
-        ordersByMenu[pid] = (ordersByMenu[pid] || 0) + Number(item.quantity || 0);
-      }
-    } else {
-      const { data: ownCompleted } = await req.db
-        .from('orders')
-        .select('id, status, order_items(menu_id, quantity)')
-        .eq('status', 'completed');
-      for (const ord of ownCompleted || []) {
-        for (const item of ord.order_items || []) {
-          const pid = Number(item.menu_id);
-          ordersByMenu[pid] = (ordersByMenu[pid] || 0) + Number(item.quantity || 0);
-        }
-      }
-    }
-
-    // 5. Personal Recommendations (only from this customer's actual completed orders + likes)
-    const { data: myOrders } = await req.db
-      .from('orders')
-      .select('id, order_items(menu_id, quantity)')
-      .eq('customer_id', userId)
-      .eq('status', 'completed');
+    const myOrders = myOrdersRes?.data || [];
 
     const personalScores = {};
     let hasCompletedHistory = false;
-    for (const ord of myOrders || []) {
+    for (const ord of myOrders) {
       for (const item of ord.order_items || []) {
         const pid = Number(item.menu_id);
         if (!pid) continue;
@@ -4401,6 +4513,8 @@ app.post('/api/menu/:id/like', auth, async (req, res, next) => {
       .from('menu_likes')
       .select('id', { count: 'exact', head: true })
       .eq('product_id', productId);
+
+    invalidateRecAggregateCache();
 
     res.json({
       menuId: productId,
@@ -4607,6 +4721,8 @@ app.post('/api/orders/:id/review', auth, allow('customer'), async (req, res, nex
       orderId,
       { storeRating, reviewedProducts: prodRows.length }
     );
+
+    invalidateRecAggregateCache();
 
     res.json({
       ok: true,

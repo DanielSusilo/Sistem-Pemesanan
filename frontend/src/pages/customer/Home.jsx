@@ -24,15 +24,49 @@ export function CustomerHome({
 }) {
   const [menu, setMenu] = useState(() => api.getCached('/menu') || []);
   const [categories, setCategories] = useState(() => api.getCached('/categories') || []);
+  const [menuLoading, setMenuLoading] = useState(() => !api.getCached('/menu'));
+  const [catLoading, setCatLoading] = useState(() => !api.getCached('/categories'));
+  const [homeError, setHomeError] = useState('');
   const [greeting, setGreeting] = useState('Selamat datang');
   const [variationProduct, setVariationProduct] = useState(null);
 
+  const loadHomeData = React.useCallback(
+    (force = false) => {
+      setHomeError('');
+
+      api
+        .swr('/menu', {
+          force,
+          onUpdate: (m) => {
+            if (Array.isArray(m)) setMenu(m);
+            setMenuLoading(false);
+          }
+        })
+        .catch((err) => {
+          setMenuLoading(false);
+          if (!api.getCached('/menu')) {
+            setHomeError(err?.message || 'Gagal memuat daftar menu.');
+          }
+        });
+
+      api
+        .swr('/categories', {
+          force,
+          onUpdate: (c) => {
+            if (Array.isArray(c)) setCategories(c);
+            setCatLoading(false);
+          }
+        })
+        .catch(() => {
+          setCatLoading(false);
+        });
+    },
+    [api]
+  );
+
   useEffect(() => {
-    Promise.all([
-      api.swr('/menu', { onUpdate: (m) => m && setMenu(m) }),
-      api.swr('/categories', { onUpdate: (c) => c && setCategories(c) })
-    ]).catch(() => {});
-  }, [api]);
+    loadHomeData(false);
+  }, [loadHomeData]);
 
   useEffect(() => {
     const updateGreeting = () => {
@@ -172,6 +206,15 @@ export function CustomerHome({
           </div>
         </section>
 
+        {homeError && menu.length === 0 && (
+          <div className="card p-4 flex items-center justify-between flex-wrap gap-3" style={{ background: '#FEF2F2', border: '1px solid #FECACA' }}>
+            <span style={{ fontSize: '13px', color: '#991B1B', fontWeight: 500 }}>{homeError}</span>
+            <button type="button" className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '12px' }} onClick={() => loadHomeData(true)}>
+              Coba Lagi
+            </button>
+          </div>
+        )}
+
         <div className="flex flex-col gap-3">
           <div className="flex justify-between items-center">
             <div className="flex flex-col">
@@ -188,16 +231,24 @@ export function CustomerHome({
               {renderAppIcon('grid', { size: 16, fallbackName: 'Semua' })}
               Semua
             </Link>
-            {categories.map((c) => (
-              <Link
-                key={c.id}
-                to={`/menu?category=${encodeURIComponent(c.name)}`}
-                className="category-chip"
-              >
-                {renderAppIcon(c.icon, { size: 16, fallbackName: c.name })}
-                {c.name}
-              </Link>
-            ))}
+            {catLoading && categories.length === 0
+              ? Array.from({ length: 4 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="skeleton-box"
+                    style={{ width: '96px', height: '38px', borderRadius: '999px', flexShrink: 0 }}
+                  />
+                ))
+              : categories.map((c) => (
+                  <Link
+                    key={c.id}
+                    to={`/menu?category=${encodeURIComponent(c.name)}`}
+                    className="category-chip"
+                  >
+                    {renderAppIcon(c.icon, { size: 16, fallbackName: c.name })}
+                    {c.name}
+                  </Link>
+                ))}
           </div>
         </div>
 
@@ -287,7 +338,7 @@ export function CustomerHome({
             </Link>
           </div>
 
-          {recLoading ? (
+          {(recLoading || menuLoading) && mostLikedMenus.length === 0 ? (
             <ProductSkeletonGrid count={4} />
           ) : mostLikedMenus.length > 0 ? (
             <div className="product-grid">
@@ -319,7 +370,7 @@ export function CustomerHome({
             </Link>
           </div>
 
-          {recLoading ? (
+          {(recLoading || menuLoading) && mostOrderedMenus.length === 0 ? (
             <ProductSkeletonGrid count={4} />
           ) : mostOrderedMenus.length > 0 ? (
             <div className="product-grid">

@@ -194,6 +194,7 @@ function CustomerRoutes() {
                 profile={profile}
                 show={show}
                 onProfileUpdate={updateProfile}
+                logout={logout}
               />
             }
           />

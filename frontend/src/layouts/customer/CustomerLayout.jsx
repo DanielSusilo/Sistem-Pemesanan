@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
+  ChevronDown,
   Heart,
   LayoutDashboard,
   LogOut,
@@ -68,10 +69,38 @@ export function CustomerStoreSidebar({ profile, logout }) {
   );
 }
 
-export function CustomerStoreHeader({ profile }) {
+export function CustomerStoreHeader({ profile, logout }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchQuery, setSearchQuery] = useState('');
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef(null);
+
+  useEffect(() => {
+    setAccountMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const handleOutside = (e) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') {
+        setAccountMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [accountMenuOpen]);
 
   const count = Object.values(normalizeCart(readCart())).reduce(
     (s, item) => s + Number(item?.quantity || 0),
@@ -132,13 +161,62 @@ export function CustomerStoreHeader({ profile }) {
             )}
           </Link>
 
-          <Link
-            to="/pengaturan"
-            className="bg-background text-primary flex items-center justify-center"
-            style={{ width: '32px', height: '32px', borderRadius: '50%', fontWeight: 'bold' }}
-          >
-            {(profile?.full_name || 'P')[0].toUpperCase()}
-          </Link>
+          <div ref={accountMenuRef} style={{ position: 'relative' }}>
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((prev) => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={accountMenuOpen}
+              aria-label="Menu Akun Pelanggan"
+              className="customer-avatar-btn"
+            >
+              <span className="customer-avatar-circle">
+                {(profile?.full_name || 'P')[0].toUpperCase()}
+              </span>
+              <ChevronDown
+                size={14}
+                style={{
+                  color: '#64748B',
+                  transform: accountMenuOpen ? 'rotate(180deg)' : 'none',
+                  transition: 'transform 0.15s ease'
+                }}
+              />
+            </button>
+
+            {accountMenuOpen && (
+              <div className="customer-account-popover" role="menu">
+                <div className="customer-account-popover-head">
+                  <strong style={{ fontSize: '14px', color: '#111827', display: 'block' }}>
+                    {profile?.full_name || 'Pelanggan'}
+                  </strong>
+                  <span className="customer-account-role-pill">CUSTOMER</span>
+                </div>
+
+                <Link
+                  to="/pengaturan"
+                  role="menuitem"
+                  className="customer-account-menu-item"
+                  onClick={() => setAccountMenuOpen(false)}
+                >
+                  <Settings size={16} />
+                  <span>Pengaturan Akun</span>
+                </Link>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="customer-account-menu-item danger"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    if (logout) logout();
+                  }}
+                >
+                  <LogOut size={16} />
+                  <span>Keluar</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -183,7 +261,7 @@ export function CustomerLayout({ profile, logout, children }) {
     <div className="customer-store-layout">
       <CustomerStoreSidebar profile={profile} logout={logout} />
       <main className="customer-store-main">
-        <CustomerStoreHeader profile={profile} />
+        <CustomerStoreHeader profile={profile} logout={logout} />
         {children}
       </main>
       <CustomerBottomNav />

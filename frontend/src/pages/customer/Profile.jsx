@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { MapPin } from 'lucide-react';
+import { LogOut, MapPin } from 'lucide-react';
 import { PageHeader } from '../../components/shared/PageHeader.jsx';
 
-export function SettingsPage({ api, profile, show, onProfileUpdate }) {
+export function SettingsPage({ api, profile, show, onProfileUpdate, logout }) {
   const [form, setForm] = useState({
     fullName: profile.full_name || '',
     phone: profile.phone || '',
@@ -111,6 +111,17 @@ export function SettingsPage({ api, profile, show, onProfileUpdate }) {
             <MapPin size={15} />
             <span>Gunakan lokasi saat ini untuk menyimpan titik pemesan.</span>
           </div>
+
+          {logout && (
+            <button
+              type="button"
+              className="btn customer-settings-logout-btn"
+              onClick={logout}
+            >
+              <LogOut size={16} />
+              Keluar dari Akun
+            </button>
+          )}
         </div>
 
         <form className="card form-stack" onSubmit={save}>

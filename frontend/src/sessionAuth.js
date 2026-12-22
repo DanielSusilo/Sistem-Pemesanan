@@ -1,10 +1,7 @@
 /**
  * sessionAuth.js
- * Isolasi session autentikasi per tab browser menggunakan window.sessionStorage.
- * - Setiap tab memiliki access_token, refresh_token, profile, dan tabId sendiri.
- * - Membuka tab baru selalu memulai tanpa session (menampilkan Login/Register).
- * - Refresh tab mempertahankan session tab tersebut.
- * - Logout hanya menghapus sessionStorage pada tab yang bersangkutan.
+ * Isolasi session autentikasi per tab browser menggunakan window.sessionStorage
+ * dengan in-memory fallback agar tetap aman pada setiap tab.
  */
 
 const TAB_ID_KEY = 'dapoersari_tab_id';
@@ -12,6 +9,14 @@ const TAB_TOKEN_KEY = 'dapoersari_tab_access_token';
 const TAB_REFRESH_KEY = 'dapoersari_tab_refresh_token';
 const TAB_EXPIRES_AT_KEY = 'dapoersari_tab_expires_at';
 const TAB_PROFILE_KEY = 'dapoersari_tab_profile';
+
+const memoryFallback = {
+  tabId: null,
+  accessToken: null,
+  refreshToken: null,
+  expiresAt: null,
+  profile: null
+};
 
 export function getOrCreateTabId() {
   try {
@@ -23,38 +28,47 @@ export function getOrCreateTabId() {
           : `tab_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
       window.sessionStorage.setItem(TAB_ID_KEY, tabId);
     }
+    memoryFallback.tabId = tabId;
     return tabId;
   } catch {
-    return 'tab_default';
+    if (!memoryFallback.tabId) {
+      memoryFallback.tabId = `tab_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    }
+    return memoryFallback.tabId;
   }
 }
 
 export function readTabToken() {
   try {
-    return window.sessionStorage.getItem(TAB_TOKEN_KEY) || null;
+    return window.sessionStorage.getItem(TAB_TOKEN_KEY) || memoryFallback.accessToken || null;
   } catch {
-    return null;
+    return memoryFallback.accessToken || null;
   }
 }
 
 export function readTabRefreshToken() {
   try {
-    return window.sessionStorage.getItem(TAB_REFRESH_KEY) || null;
+    return window.sessionStorage.getItem(TAB_REFRESH_KEY) || memoryFallback.refreshToken || null;
   } catch {
-    return null;
+    return memoryFallback.refreshToken || null;
   }
 }
 
 export function readTabProfile() {
   try {
     const raw = window.sessionStorage.getItem(TAB_PROFILE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    return raw ? JSON.parse(raw) : memoryFallback.profile || null;
   } catch {
-    return null;
+    return memoryFallback.profile || null;
   }
 }
 
 export function saveTabSession(session, profile = null) {
+  if (session?.access_token) memoryFallback.accessToken = session.access_token;
+  if (session?.refresh_token) memoryFallback.refreshToken = session.refresh_token;
+  if (session?.expires_at) memoryFallback.expiresAt = String(session.expires_at);
+  if (profile) memoryFallback.profile = profile;
+
   try {
     getOrCreateTabId();
     if (session?.access_token) {
@@ -70,11 +84,12 @@ export function saveTabSession(session, profile = null) {
       window.sessionStorage.setItem(TAB_PROFILE_KEY, JSON.stringify(profile));
     }
   } catch {
-    // ignore storage errors
+    // ignore storage errors; memoryFallback remains active for this tab
   }
 }
 
 export function saveTabProfile(profile) {
+  memoryFallback.profile = profile || null;
   try {
     if (profile) {
       window.sessionStorage.setItem(TAB_PROFILE_KEY, JSON.stringify(profile));
@@ -87,6 +102,10 @@ export function saveTabProfile(profile) {
 }
 
 export function clearTabSession() {
+  memoryFallback.accessToken = null;
+  memoryFallback.refreshToken = null;
+  memoryFallback.expiresAt = null;
+  memoryFallback.profile = null;
   try {
     window.sessionStorage.removeItem(TAB_TOKEN_KEY);
     window.sessionStorage.removeItem(TAB_REFRESH_KEY);

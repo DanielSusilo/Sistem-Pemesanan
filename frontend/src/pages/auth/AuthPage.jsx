@@ -76,22 +76,33 @@ export function AuthPage({ onLogin, show, initialTab = 'login' }) {
           ? { email: cleanEmail, password }
           : { fullName: cleanFullName, email: cleanEmail, password };
 
-      const r = await fetch(`${API_BASE_URL}${endpoint}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
-      const d = await r.json();
+      let r;
+      try {
+        r = await fetch(`${API_BASE_URL}${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+      } catch {
+        throw new Error('Gagal terhubung ke server autentikasi. Periksa koneksi atau deployment backend.');
+      }
+
+      const d = await r.json().catch(() => ({}));
 
       if (!r.ok) {
         if (d.code === 'email_not_confirmed') {
           setUnconfirmedEmail(cleanEmail);
         }
-        throw new Error(d.error || 'Proses autentikasi gagal.');
+        throw new Error(
+          d.error ||
+            (r.status >= 500
+              ? 'Server autentikasi sedang bermasalah. Silakan coba beberapa saat lagi.'
+              : 'Proses autentikasi gagal.')
+        );
       }
 
       if (tab === 'register') {
-        if (d.session && d.profile) {
+        if (d.session?.access_token && d.profile) {
           show(d.message || 'Pendaftaran berhasil! Selamat datang di Ayam Geprek Dapoer Sari.');
           onLogin(d.session, d.profile);
         } else if (d.requiresEmailVerification) {
@@ -109,6 +120,12 @@ export function AuthPage({ onLogin, show, initialTab = 'login' }) {
           setConfirmPassword('');
         }
       } else {
+        if (!d.session?.access_token) {
+          throw new Error('Login gagal: token sesi tidak diterima dari server.');
+        }
+        if (!d.profile?.id) {
+          throw new Error('Login berhasil, tetapi data profil pengguna tidak ditemukan.');
+        }
         onLogin(d.session, d.profile);
       }
     } catch (err) {
