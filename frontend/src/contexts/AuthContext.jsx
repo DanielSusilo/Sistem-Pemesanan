@@ -4,11 +4,13 @@ import {
   getOrCreateTabId,
   readTabToken,
   readTabProfile,
+  readTabLastActivity,
+  touchTabActivity,
   saveTabSession,
   saveTabProfile,
   clearTabSession
 } from '../sessionAuth.js';
-import { apiRequest } from '../services/apiClient.js';
+import { apiRequest, API_BASE_URL } from '../services/apiClient.js';
 import { useNotification } from './NotificationContext.jsx';
 import {
   getCachedEntry,
@@ -20,6 +22,8 @@ import {
 } from '../utils/apiCache.js';
 
 const AuthContext = createContext(null);
+const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 menit tanpa aktivitas
+const SESSION_WARNING_BEFORE_MS = 2 * 60 * 1000; // Peringatan 2 menit sebelum berakhir
 
 function getInvalidationPrefixes(path) {
   if (path.startsWith('/cashier/menu')) return ['/cashier/menu', '/menu', '/recommendations/summary'];
@@ -42,6 +46,7 @@ export function AuthProvider({ children }) {
     () => Boolean(readTabToken()) && !readTabProfile()
   );
   const [authError, setAuthError] = useState('');
+  const [sessionWarningSec, setSessionWarningSec] = useState(null);
 
   // Mencegah pemanggilan /api/me berulang untuk token yang sama dalam satu sesi tab
   const verifiedTokenRef = useRef(null);
@@ -156,20 +161,40 @@ export function AuthProvider({ children }) {
     return fn;
   }, [cacheNamespace, handleUnauthorized]);
 
-  const logout = useCallback(() => {
-    verifiedTokenRef.current = null;
-    clearAllApiCache();
-    clearTabSession();
-    setToken(null);
-    setProfile(null);
-    setAuthError('');
-    navigate('/', { replace: true });
-  }, [navigate]);
+  const performServerLogoutAudit = useCallback((activeToken, reason) => {
+    if (!activeToken) return;
+    fetch(`${API_BASE_URL}/auth/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${activeToken}`
+      },
+      body: JSON.stringify({ reason })
+    }).catch(() => {});
+  }, []);
+
+  const logout = useCallback(
+    (reason = 'manual') => {
+      const currentToken = readTabToken() || token;
+      performServerLogoutAudit(currentToken, reason);
+      verifiedTokenRef.current = null;
+      setSessionWarningSec(null);
+      clearAllApiCache();
+      clearTabSession();
+      setToken(null);
+      setProfile(null);
+      setAuthError('');
+      navigate('/login', { replace: true });
+    },
+    [navigate, performServerLogoutAudit, token]
+  );
 
   const handleLogin = useCallback(
     (s, p) => {
       clearAllApiCache();
       saveTabSession(s, p);
+      touchTabActivity();
+      setSessionWarningSec(null);
       verifiedTokenRef.current = s.access_token;
       setToken(s.access_token);
       setProfile(p);
@@ -247,6 +272,70 @@ export function AuthProvider({ children }) {
     verifySessionInBackground(false);
   }, [token]);
 
+  // Session Idle Timeout (30 menit) per tab + peringatan 2 menit sebelum berakhir
+  useEffect(() => {
+    if (!token) {
+      setSessionWarningSec(null);
+      return;
+    }
+
+    const last = readTabLastActivity();
+    if (last && Date.now() - last >= SESSION_IDLE_TIMEOUT_MS) {
+      show(
+        'Sesi Anda telah berakhir karena tidak ada aktivitas selama 30 menit. Silakan masuk kembali.',
+        'warning'
+      );
+      logout('session_timeout');
+      return;
+    }
+
+    if (!last) {
+      touchTabActivity();
+    }
+
+    let lastTouchWrite = Date.now();
+    const recordActivity = () => {
+      const now = Date.now();
+      if (now - lastTouchWrite > 10000) {
+        lastTouchWrite = now;
+        touchTabActivity(now);
+      }
+      setSessionWarningSec(null);
+    };
+
+    const events = ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'];
+    events.forEach((evt) => window.addEventListener(evt, recordActivity, { passive: true }));
+
+    const checker = setInterval(() => {
+      const latest = readTabLastActivity() || Date.now();
+      const elapsed = Date.now() - latest;
+      const remaining = SESSION_IDLE_TIMEOUT_MS - elapsed;
+
+      if (remaining <= 0) {
+        clearInterval(checker);
+        show(
+          'Sesi Anda telah berakhir karena tidak ada aktivitas selama 30 menit. Silakan masuk kembali.',
+          'warning'
+        );
+        logout('session_timeout');
+      } else if (remaining <= SESSION_WARNING_BEFORE_MS) {
+        setSessionWarningSec(Math.ceil(remaining / 1000));
+      } else {
+        setSessionWarningSec(null);
+      }
+    }, 5000);
+
+    return () => {
+      events.forEach((evt) => window.removeEventListener(evt, recordActivity));
+      clearInterval(checker);
+    };
+  }, [token, logout, show]);
+
+  const extendSession = useCallback(() => {
+    touchTabActivity();
+    setSessionWarningSec(null);
+  }, []);
+
   const retryAuth = useCallback(() => {
     verifySessionInBackground(true);
   }, [verifySessionInBackground]);
@@ -266,6 +355,52 @@ export function AuthProvider({ children }) {
       }}
     >
       {children}
+      {token && sessionWarningSec !== null && (
+        <div
+          role="alert"
+          style={{
+            position: 'fixed',
+            bottom: '20px',
+            right: '20px',
+            zIndex: 100008,
+            background: '#111827',
+            color: '#FFFFFF',
+            border: '1px solid #F97316',
+            borderRadius: '14px',
+            padding: '14px 18px',
+            boxShadow: '0 10px 25px rgba(0,0,0,0.25)',
+            maxWidth: '340px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px'
+          }}
+        >
+          <strong style={{ fontSize: '13.5px', color: '#FDBA74' }}>
+            Peringatan Session Timeout
+          </strong>
+          <span style={{ fontSize: '12.5px', lineHeight: 1.45 }}>
+            Sesi Anda akan berakhir dalam {sessionWarningSec} detik karena tidak ada aktivitas.
+          </span>
+          <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', marginTop: '4px' }}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: '6px 10px', fontSize: '12px' }}
+              onClick={() => logout('manual')}
+            >
+              Keluar
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ padding: '6px 12px', fontSize: '12px' }}
+              onClick={extendSession}
+            >
+              Lanjutkan Sesi
+            </button>
+          </div>
+        </div>
+      )}
     </AuthContext.Provider>
   );
 }

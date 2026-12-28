@@ -66,6 +66,61 @@ app.use(
   morgan('dev')
 );
 
+/* =========================================================
+   RATE LIMITER (Sliding Window In-Memory)
+========================================================= */
+
+function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 15, keyPrefix = 'rl', message }) {
+  const hits = new Map();
+  return (req, res, next) => {
+    const ip =
+      String(req.headers['x-forwarded-for'] || req.ip || 'unknown')
+        .split(',')[0]
+        .trim();
+    const emailPart = String(req.body?.email || '').trim().toLowerCase();
+    const key = `${keyPrefix}:${ip}:${emailPart}`;
+    const now = Date.now();
+    const windowStart = now - windowMs;
+    const timestamps = (hits.get(key) || []).filter((t) => t > windowStart);
+
+    if (timestamps.length >= max) {
+      return res.status(429).json({
+        error: message || 'Terlalu banyak percobaan. Silakan coba lagi beberapa menit lagi.'
+      });
+    }
+
+    timestamps.push(now);
+    hits.set(key, timestamps);
+    if (hits.size > 5000) {
+      for (const [k, list] of hits.entries()) {
+        if (!list.some((t) => t > windowStart)) hits.delete(k);
+      }
+    }
+    next();
+  };
+}
+
+const loginRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  keyPrefix: 'login',
+  message: 'Terlalu banyak percobaan login. Silakan tunggu 15 menit sebelum mencoba lagi.'
+});
+
+const signupRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 8,
+  keyPrefix: 'signup',
+  message: 'Terlalu banyak percobaan pendaftaran. Silakan tunggu beberapa saat.'
+});
+
+const resetRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  keyPrefix: 'reset',
+  message: 'Terlalu banyak permintaan reset atau verifikasi. Silakan tunggu 15 menit.'
+});
+
 
 /* =========================================================
    MULTER
@@ -798,6 +853,7 @@ app.get(
 
 app.post(
   '/api/auth/login',
+  loginRateLimiter,
   async (req, res, next) => {
     try {
       const email = String(req.body.email || '').trim().toLowerCase();
@@ -941,6 +997,18 @@ app.post(
         role: userProfile?.role || null
       });
 
+      // Catat audit log login berhasil (tanpa menyimpan password atau token)
+      await client
+        .from('audit_logs')
+        .insert({
+          actor_id: data.user.id,
+          action: 'LOGIN_SUCCESS',
+          entity: 'auth',
+          meta: { role: userProfile?.role || 'customer' }
+        })
+        .then(() => {})
+        .catch(() => {});
+
       res.json({
         session: {
           access_token: data.session.access_token,
@@ -962,6 +1030,7 @@ app.post(
 
 app.post(
   '/api/auth/signup',
+  signupRateLimiter,
   async (req, res, next) => {
     try {
       const email = String(req.body.email || '').trim().toLowerCase();
@@ -981,9 +1050,9 @@ app.post(
         });
       }
 
-      if (!password || password.length < 6) {
+      if (!password || password.length < 8 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
         return res.status(400).json({
-          error: 'Kata sandi minimal 6 karakter.'
+          error: 'Kata sandi minimal 8 karakter dan wajib mengandung kombinasi huruf dan angka.'
         });
       }
 
@@ -1157,6 +1226,7 @@ app.post(
 
 app.post(
   '/api/auth/resend-verification',
+  resetRateLimiter,
   async (req, res, next) => {
     try {
       const email = String(req.body.email || '').trim().toLowerCase();
@@ -1220,6 +1290,63 @@ app.post(
     } catch (error) {
       next(error);
     }
+  }
+);
+
+/* =========================================================
+   FORGOT PASSWORD (SUPABASE OFFICIAL RESET)
+========================================================= */
+
+app.post(
+  '/api/auth/forgot-password',
+  resetRateLimiter,
+  async (req, res, next) => {
+    try {
+      const email = String(req.body?.email || '').trim().toLowerCase();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!email || !emailRegex.test(email)) {
+        return res.status(400).json({ error: 'Format email tidak valid.' });
+      }
+
+      const origin = req.headers.origin || undefined;
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: origin ? `${origin}/login` : undefined
+      });
+
+      if (error) {
+        if (String(error.message || '').toLowerCase().includes('rate limit')) {
+          return res.status(429).json({
+            error: 'Terlalu banyak permintaan reset kata sandi. Silakan coba lagi nanti.'
+          });
+        }
+        return res.status(400).json({ error: error.message || 'Gagal mengirim tautan reset kata sandi.' });
+      }
+
+      res.json({
+        ok: true,
+        message: 'Jika email terdaftar, tautan reset kata sandi telah dikirim ke email Anda.'
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/* =========================================================
+   LOGOUT & AUDIT LOG
+========================================================= */
+
+app.post(
+  '/api/auth/logout',
+  auth,
+  async (req, res) => {
+    const reason = String(req.body?.reason || 'manual');
+    const action = reason === 'session_timeout' ? 'SESSION_TIMEOUT' : 'LOGOUT';
+    await audit(req, action, 'auth', null, {
+      reason,
+      role: req.profile?.role || 'customer'
+    });
+    res.json({ ok: true, action });
   }
 );
 
@@ -2996,74 +3123,103 @@ app.post(
         'website';
 
       /*
-       * Ambil data menu dari database.
-       * Harga TIDAK diambil dari frontend.
+       * Ambil data menu & variasi/add-on dari database.
+       * Harga menu dan add-on TIDAK dipercaya dari frontend.
        */
-      const map =
-        await menuMap(
-          req.db,
-          items
-        );
+      const [map, addonsRes] = await Promise.all([
+        menuMap(req.db, items),
+        req.db.from('addons').select('id, group_id, option_key, name, price, is_active').eq('is_active', true)
+      ]);
+
+      const dbAddons = addonsRes?.data || [];
+      const addonById = new Map();
+      const addonByKey = new Map();
+      const addonByName = new Map();
+      for (const a of dbAddons) {
+        addonById.set(String(a.id), a);
+        if (a.option_key) addonByKey.set(String(a.option_key).toLowerCase(), a);
+        if (a.name) addonByName.set(String(a.name).trim().toLowerCase(), a);
+      }
 
       /*
        * Buat order_items terlebih dahulu
-       * di memory dan hitung total langsung.
+       * di memory dan hitung total langsung dari harga DB.
        */
-      const orderItems =
-        items.map(
-          (item) => {
+      const orderItems = [];
+      for (const item of items) {
+        const menu = map.get(item.menuId);
+        const isAyamGeprek = menu?.categories?.name === 'Ayam Geprek';
 
-            const menu =
-              map.get(
-                item.menuId
-              );
+        const rawOptionsList =
+          Array.isArray(item.selectedOptions) && item.selectedOptions.length > 0
+            ? item.selectedOptions
+            : Array.isArray(item.addOns)
+              ? item.addOns
+              : [];
 
-            const isAyamGeprek =
-              menu
-                ?.categories
-                ?.name ===
-              'Ayam Geprek';
+        const verifiedOptions = [];
+        let addOnsPrice = 0;
 
-            // Add-on / variation options snapshot & extra price
-            const optionsList = Array.isArray(item.selectedOptions) && item.selectedOptions.length > 0
-              ? item.selectedOptions
-              : (Array.isArray(item.addOns) ? item.addOns : []);
-
-            const addOnsPrice = optionsList.reduce((acc, opt) => acc + Number(opt.price || 0), 0);
-            const calculatedUnitPrice = Number(menu.price) + addOnsPrice;
-
-            const optionsSnapshot = optionsList.length > 0
-              ? optionsList.map(o => `${o.groupName ? `${o.groupName}: ` : ''}${o.name}${Number(o.price) > 0 ? ` (+Rp${Number(o.price).toLocaleString('id-ID')})` : ''}`).join(', ')
-              : '';
-
-            const itemNotes = [item.notes, optionsSnapshot ? `[Variasi: ${optionsSnapshot}]` : ''].filter(Boolean).join(' | ');
-
-            return {
-              menu_id:
-                item.menuId,
-
-              quantity:
-                Number(
-                  item.quantity
-                ),
-
-              unit_price:
-                calculatedUnitPrice,
-
-              spice_level:
-                isAyamGeprek
-                  ? (
-                      item.spiceLevel ||
-                      'sedang'
-                    )
-                  : 'sedang',
-
-              notes:
-                itemNotes ||
-                null
-            };
+        for (const opt of rawOptionsList) {
+          if (Number(opt?.price) < 0) {
+            return res.status(400).json({
+              error: 'Harga variasi/add-on tidak valid.'
+            });
           }
-        );
+
+          const optId = opt?.id !== undefined && opt?.id !== null ? String(opt.id) : '';
+          const optKey = String(opt?.optionKey || opt?.key || '').trim().toLowerCase();
+          const optName = String(opt?.name || '').trim().toLowerCase();
+
+          const matchedDbAddon =
+            (optId && addonById.get(optId)) ||
+            (optKey && addonByKey.get(optKey)) ||
+            (optName && addonByName.get(optName)) ||
+            null;
+
+          if (dbAddons.length > 0 && !matchedDbAddon && optName) {
+            return res.status(400).json({
+              error: `Variasi atau add-on "${opt.name}" tidak tersedia atau sudah nonaktif.`
+            });
+          }
+
+          const trustedPrice = matchedDbAddon ? Math.max(0, Number(matchedDbAddon.price || 0)) : 0;
+          addOnsPrice += trustedPrice;
+          verifiedOptions.push({
+            groupName: opt?.groupName || '',
+            name: matchedDbAddon?.name || opt?.name || '',
+            price: trustedPrice
+          });
+        }
+
+        const calculatedUnitPrice = Number(menu.price) + addOnsPrice;
+
+        const optionsSnapshot = verifiedOptions.length > 0
+          ? verifiedOptions
+              .map(
+                (o) =>
+                  `${o.groupName ? `${o.groupName}: ` : ''}${o.name}${
+                    o.price > 0 ? ` (+Rp${o.price.toLocaleString('id-ID')})` : ''
+                  }`
+              )
+              .join(', ')
+          : '';
+
+        const itemNotes = [
+          item.notes,
+          optionsSnapshot ? `[Variasi: ${optionsSnapshot}]` : ''
+        ]
+          .filter(Boolean)
+          .join(' | ');
+
+        orderItems.push({
+          menu_id: item.menuId,
+          quantity: Number(item.quantity),
+          unit_price: calculatedUnitPrice,
+          spice_level: isAyamGeprek ? (item.spiceLevel || 'sedang') : 'sedang',
+          notes: itemNotes || null
+        });
+      }
 
       /*
        * HITUNG TOTAL SEBELUM INSERT ORDER

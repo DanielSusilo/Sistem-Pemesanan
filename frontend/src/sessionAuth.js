@@ -9,13 +9,15 @@ const TAB_TOKEN_KEY = 'dapoersari_tab_access_token';
 const TAB_REFRESH_KEY = 'dapoersari_tab_refresh_token';
 const TAB_EXPIRES_AT_KEY = 'dapoersari_tab_expires_at';
 const TAB_PROFILE_KEY = 'dapoersari_tab_profile';
+const TAB_LAST_ACTIVITY_KEY = 'dapoersari_tab_last_activity';
 
 const memoryFallback = {
   tabId: null,
   accessToken: null,
   refreshToken: null,
   expiresAt: null,
-  profile: null
+  profile: null,
+  lastActivity: null
 };
 
 export function getOrCreateTabId() {
@@ -101,16 +103,38 @@ export function saveTabProfile(profile) {
   }
 }
 
+export function readTabLastActivity() {
+  try {
+    const raw = window.sessionStorage.getItem(TAB_LAST_ACTIVITY_KEY);
+    if (raw) return Number(raw);
+  } catch {
+    // ignore
+  }
+  return memoryFallback.lastActivity ? Number(memoryFallback.lastActivity) : null;
+}
+
+export function touchTabActivity(ts = Date.now()) {
+  memoryFallback.lastActivity = ts;
+  try {
+    window.sessionStorage.setItem(TAB_LAST_ACTIVITY_KEY, String(ts));
+  } catch {
+    // ignore
+  }
+  return ts;
+}
+
 export function clearTabSession() {
   memoryFallback.accessToken = null;
   memoryFallback.refreshToken = null;
   memoryFallback.expiresAt = null;
   memoryFallback.profile = null;
+  memoryFallback.lastActivity = null;
   try {
     window.sessionStorage.removeItem(TAB_TOKEN_KEY);
     window.sessionStorage.removeItem(TAB_REFRESH_KEY);
     window.sessionStorage.removeItem(TAB_EXPIRES_AT_KEY);
     window.sessionStorage.removeItem(TAB_PROFILE_KEY);
+    window.sessionStorage.removeItem(TAB_LAST_ACTIVITY_KEY);
   } catch {
     // ignore
   }

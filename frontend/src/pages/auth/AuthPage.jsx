@@ -13,6 +13,34 @@ export function AuthPage({ onLogin, show, initialTab = 'login' }) {
   const [loading, setLoading] = useState(false);
   const [unconfirmedEmail, setUnconfirmedEmail] = useState('');
   const [resending, setResending] = useState(false);
+  const [forgotMode, setForgotMode] = useState(false);
+  const [resetSending, setResetSending] = useState(false);
+
+  const handleForgotPassword = async (e) => {
+    e.preventDefault();
+    const cleanEmail = email.trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!cleanEmail || !emailRegex.test(cleanEmail)) {
+      show('Masukkan alamat email yang valid untuk reset kata sandi.', 'error');
+      return;
+    }
+    setResetSending(true);
+    try {
+      const r = await fetch(`${API_BASE_URL}/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail })
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || 'Gagal mengirim tautan reset kata sandi.');
+      show(d.message || 'Tautan reset kata sandi telah dikirim ke email Anda.', 'success');
+      setForgotMode(false);
+    } catch (err) {
+      show(err.message, 'error');
+    } finally {
+      setResetSending(false);
+    }
+  };
 
   const handleResendVerification = async () => {
     if (!unconfirmedEmail) return;
@@ -58,8 +86,8 @@ export function AuthPage({ onLogin, show, initialTab = 'login' }) {
         show('Nama lengkap minimal 2 karakter.', 'error');
         return;
       }
-      if (password.length < 6) {
-        show('Kata sandi minimal 6 karakter.', 'error');
+      if (password.length < 8 || !/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
+        show('Kata sandi minimal 8 karakter dan wajib mengandung kombinasi huruf dan angka.', 'error');
         return;
       }
       if (password !== confirmPassword) {
@@ -259,8 +287,8 @@ export function AuthPage({ onLogin, show, initialTab = 'login' }) {
             </div>
           )}
 
-          <form onSubmit={submit} className="form-stack">
-            {tab === 'register' && (
+          <form onSubmit={forgotMode ? handleForgotPassword : submit} className="form-stack">
+            {tab === 'register' && !forgotMode && (
               <label>
                 Nama Lengkap
                 <input
@@ -286,29 +314,43 @@ export function AuthPage({ onLogin, show, initialTab = 'login' }) {
               />
             </label>
 
-            <label>
-              Kata Sandi
-              <div className="password-input-wrap">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="Minimal 6 karakter"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                />
+            {!forgotMode && (
+              <label>
+                Kata Sandi
+                <div className="password-input-wrap">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder={tab === 'register' ? 'Minimal 8 karakter (huruf & angka)' : 'Masukkan kata sandi'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle-btn"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    tabIndex={-1}
+                    aria-label={showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+              </label>
+            )}
+
+            {tab === 'login' && !forgotMode && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-4px' }}>
                 <button
                   type="button"
-                  className="password-toggle-btn"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  tabIndex={-1}
-                  aria-label={showPassword ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
+                  onClick={() => setForgotMode(true)}
+                  style={{ background: 'none', border: 'none', color: 'var(--accent)', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer' }}
                 >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  Lupa kata sandi?
                 </button>
               </div>
-            </label>
+            )}
 
-            {tab === 'register' && (
+            {tab === 'register' && !forgotMode && (
               <label>
                 Konfirmasi Kata Sandi
                 <div className="password-input-wrap">
@@ -336,10 +378,26 @@ export function AuthPage({ onLogin, show, initialTab = 'login' }) {
               type="submit"
               className="btn btn-primary w-full mt-3"
               style={{ minHeight: '48px', fontSize: '15px' }}
-              disabled={loading}
+              disabled={loading || resetSending}
             >
-              {loading ? 'Memproses...' : tab === 'login' ? 'Masuk ke Akun' : 'Daftar Sekarang'}
+              {forgotMode
+                ? (resetSending ? 'Mengirim Tautan...' : 'Kirim Tautan Reset Kata Sandi')
+                : loading
+                  ? 'Memproses...'
+                  : tab === 'login'
+                    ? 'Masuk ke Akun'
+                    : 'Daftar Sekarang'}
             </button>
+
+            {forgotMode && (
+              <button
+                type="button"
+                className="btn btn-secondary w-full"
+                onClick={() => setForgotMode(false)}
+              >
+                Kembali ke Login
+              </button>
+            )}
           </form>
 
           <div className="text-center mt-6 pt-4 border-t" style={{ fontSize: '13px', color: 'var(--muted)' }}>
