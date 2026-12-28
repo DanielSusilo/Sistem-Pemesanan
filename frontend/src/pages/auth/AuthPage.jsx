@@ -219,8 +219,8 @@ export function AuthPage({ onLogin, show, initialTab = 'login' }) {
       <div className="auth-form-side">
         <div className="auth-card-panel">
           <div className="flex items-center gap-3 mb-6" style={{ display: 'flex' }}>
-            <div className="brand-logo-box" style={{ width: '42px', height: '42px', minWidth: '42px', background: '#FFFFFF' }}>
-              <img src="/logo-dapoersari.png" alt="Logo" className="brand-logo-image" />
+            <div className="brand-logo-box brand-logo-wrapper" style={{ width: '46px', height: '46px', minWidth: '46px', background: '#FFFFFF' }}>
+              <img src="/logo-dapoersari.png" alt="Ayam Geprek Dapoer Sari" className="brand-logo-image brand-logo" />
             </div>
             <div>
               <strong style={{ fontSize: '16px', fontFamily: 'var(--font-heading)' }}>

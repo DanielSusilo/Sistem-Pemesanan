@@ -230,9 +230,10 @@
   }
 
   .cashier-mobile-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .cashier-mobile-logo-box { width: 38px; height: 38px; min-width: 38px; border-radius: var(--radius-sm); padding: 4px; background: #FFFFFF !important; border: 1px solid #E5E7EB; overflow: hidden; forced-color-adjust: none; }
-  .cashier-mobile-logo-image { width: 100%; height: 100%; object-fit: contain; display: block; filter: none !important; opacity: 1 !important; visibility: visible !important; }
-  .cashier-mobile-brand-text strong { font-family: var(--font-heading); font-size: 13px; font-weight: 800; display: block; }
+  .cashier-mobile-logo-box { width: 44px; height: 44px; min-width: 44px; border-radius: 12px; padding: 4px; background: #FFFFFF !important; border: 1px solid #E5E7EB; display: flex; align-items: center; justify-content: center; overflow: hidden; forced-color-adjust: none; color-scheme: light only; flex-shrink: 0; }
+  .cashier-mobile-logo-image { width: 100%; height: 100%; object-fit: contain; display: block; filter: none !important; opacity: 1 !important; visibility: visible !important; mix-blend-mode: normal !important; forced-color-adjust: none; }
+  .cashier-mobile-brand-text { min-width: 0; }
+  .cashier-mobile-brand-text strong { font-family: var(--font-heading); font-size: 13.5px; font-weight: 800; display: block; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cashier-mobile-brand-text span { font-size: 11px; color: var(--muted); display: block; }
 
   .cashier-layout .main-content {
