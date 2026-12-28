@@ -438,7 +438,7 @@ label {
   color: #fff;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  z-index: 9999;
+  z-index: 100010;
   font-size: 14px;
   min-width: 280px;
   max-width: 420px;

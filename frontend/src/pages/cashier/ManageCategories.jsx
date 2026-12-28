@@ -16,6 +16,7 @@ export function CashierCategories({
   const [editingCat, setEditingCat] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [previewCat, setPreviewCat] = useState('Semua');
 
   const slugify = (text) =>
@@ -48,7 +49,9 @@ export function CashierCategories({
       });
       setCategories(data || []);
     } catch (err) {
-      show(err.message, 'error');
+      const msg = err?.message || 'Gagal menyimpan kategori.';
+      setModalError(msg);
+      show(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -60,6 +63,7 @@ export function CashierCategories({
 
   const openAdd = () => {
     setEditingCat(null);
+    setModalError('');
     setForm({
       name: '',
       slug: '',
@@ -72,6 +76,7 @@ export function CashierCategories({
 
   const openEdit = (cat) => {
     setEditingCat(cat);
+    setModalError('');
     setForm({
       name: cat.name,
       slug: cat.slug || slugify(cat.name),
@@ -99,13 +104,18 @@ export function CashierCategories({
 
   const submit = async (e) => {
     e.preventDefault();
+    setModalError('');
     const cleanName = form.name.trim();
     if (!cleanName) {
-      show('Nama kategori wajib diisi.', 'error');
+      const msg = 'Nama kategori wajib diisi.';
+      setModalError(msg);
+      show(msg, 'error');
       return;
     }
     if (cleanName.length < 2) {
-      show('Nama kategori minimal 2 karakter.', 'error');
+      const msg = 'Nama kategori minimal 2 karakter.';
+      setModalError(msg);
+      show(msg, 'error');
       return;
     }
 
@@ -115,7 +125,9 @@ export function CashierCategories({
         (!editingCat || c.id !== editingCat.id)
     );
     if (duplicate) {
-      show(`Kategori "${cleanName}" sudah ada.`, 'error');
+      const msg = `Kategori "${cleanName}" sudah ada.`;
+      setModalError(msg);
+      show(msg, 'error');
       return;
     }
 
@@ -159,7 +171,9 @@ export function CashierCategories({
       setModalOpen(false);
       await load(true);
     } catch (err) {
-      show(err.message, 'error');
+      const msg = err?.message || 'Gagal menyimpan kategori.';
+      setModalError(msg);
+      show(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -189,7 +203,9 @@ export function CashierCategories({
       setDeleteConfirm(null);
       await load(true);
     } catch (err) {
-      show(err.message, 'error');
+      const msg = err?.message || 'Gagal menyimpan kategori.';
+      setModalError(msg);
+      show(msg, 'error');
     } finally {
       setSaving(false);
     }
@@ -504,6 +520,22 @@ export function CashierCategories({
             </div>
 
             <form onSubmit={submit} className="form-stack mt-4">
+              {modalError && (
+                <div
+                  role="alert"
+                  style={{
+                    background: '#FEF2F2',
+                    border: '1px solid #FECACA',
+                    color: '#B91C1C',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    fontSize: '13px',
+                    fontWeight: 500
+                  }}
+                >
+                  {modalError}
+                </div>
+              )}
               <label>
                 Nama Kategori
                 <input

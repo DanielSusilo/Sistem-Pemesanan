@@ -388,11 +388,13 @@ export function CashierMenu({
                   required
                 >
                   <option value="">Pilih kategori</option>
-                  {categories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
+                  {categories
+                    .filter((category) => category.status !== 'inactive' && category.isActive !== false)
+                    .map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
                 </select>
               </label>
 

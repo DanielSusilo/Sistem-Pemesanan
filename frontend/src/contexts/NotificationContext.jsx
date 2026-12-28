@@ -5,7 +5,7 @@ const NotificationContext = createContext(null);
 
 export function Toast({ text, type = 'success', onClose }) {
   return (
-    <div className={`toast ${type}`}>
+    <div className={`app-toast ${type}`}>
       {type === 'success' ? (
         <CheckCircle2 size={17} />
       ) : (

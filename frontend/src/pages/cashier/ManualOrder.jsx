@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { MapPin, Minus, Plus, Search, Trash2, WalletCards } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { Minus, Plus, RefreshCw, ShoppingBag, UtensilsCrossed } from 'lucide-react';
 import { PageHeader } from '../../components/shared/PageHeader.jsx';
-import { VariationModal, CustomizationSummary } from '../../VariationModal.jsx';
+import { Empty } from '../../components/shared/EmptyState.jsx';
 import { renderAppIcon } from '../../IconPicker.jsx';
 import { money } from '../../utils/formatCurrency.js';
 export function ManualOrder({
@@ -10,6 +10,8 @@ export function ManualOrder({
 }) {
   const [menu, setMenu] = useState(() => api.getCached('/cashier/menu') || []);
   const [categories, setCategories] = useState(() => api.getCached('/categories') || []);
+  const [loadingMenu, setLoadingMenu] = useState(() => !api.getCached('/cashier/menu'));
+  const [loadError, setLoadError] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Semua');
   const [cart, setCart] = useState({});
   const [name, setName] = useState('');
@@ -19,12 +21,53 @@ export function ManualOrder({
   const [method, setMethod] = useState('cash');
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    Promise.all([
-      api.swr('/cashier/menu', { onUpdate: (data) => setMenu(data || []) }),
-      api.swr('/categories', { onUpdate: (data) => setCategories(data || []) })
-    ]).catch((e) => show(e.message, 'error'));
+  const loadData = useCallback(async (force = false) => {
+    if (!api.getCached('/cashier/menu') || force) {
+      setLoadingMenu(true);
+    }
+    setLoadError('');
+
+    try {
+      const [menuData, catData] = await Promise.all([
+        api.swr('/cashier/menu', {
+          force,
+          onUpdate: (data) => {
+            setMenu(Array.isArray(data) ? data : []);
+            setLoadingMenu(false);
+          }
+        }),
+        api.swr('/categories', {
+          force,
+          onUpdate: (data) => setCategories(Array.isArray(data) ? data : [])
+        }).catch(() => [])
+      ]);
+
+      setMenu(Array.isArray(menuData) ? menuData : []);
+      if (Array.isArray(catData)) {
+        setCategories(catData);
+      }
+    } catch (e) {
+      const msg = e?.message || 'Gagal memuat daftar menu.';
+      setLoadError(msg);
+      show(msg, 'error');
+    } finally {
+      setLoadingMenu(false);
+    }
   }, [api, show]);
+
+  useEffect(() => {
+    loadData(false);
+  }, [loadData]);
+
+  const activeCategories = categories.filter(
+    (c) => c.status !== 'inactive' && c.isActive !== false
+  );
+  const activeMenu = menu.filter((m) => m.is_active);
+  const filteredMenu = activeMenu.filter(
+    (m) =>
+      selectedCategory === 'Semua' ||
+      (m.categories?.name || '').toLowerCase() === selectedCategory.toLowerCase()
+  );
 
   const add = (item, delta) => {
     setCart((current) => {
@@ -189,7 +232,7 @@ export function ManualOrder({
               {renderAppIcon('grid', { size: 14, fallbackName: 'Semua' })}
               Semua
             </button>
-            {categories.map((c) => (
+            {activeCategories.map((c) => (
               <button
                 type="button"
                 key={c.id}
@@ -202,15 +245,56 @@ export function ManualOrder({
             ))}
           </div>
 
-          <div className="manual-menu">
-            {menu
-              .filter(
-                (m) =>
-                  m.is_active &&
-                  (selectedCategory === 'Semua' ||
-                    (m.categories?.name || '').toLowerCase() === selectedCategory.toLowerCase())
-              )
-              .map((m) => (
+          {loadingMenu && activeMenu.length === 0 ? (
+            <div className="manual-menu">
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <div
+                  key={n}
+                  className="manual-card"
+                  style={{ pointerEvents: 'none', opacity: 0.7 }}
+                >
+                  <div
+                    className="skeleton"
+                    style={{ width: '100%', height: '84px', borderRadius: '10px' }}
+                  />
+                  <div
+                    className="skeleton"
+                    style={{ width: '80%', height: '14px', marginTop: '8px', borderRadius: '6px' }}
+                  />
+                  <div
+                    className="skeleton"
+                    style={{ width: '50%', height: '12px', marginTop: '4px', borderRadius: '6px' }}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : loadError && activeMenu.length === 0 ? (
+            <div
+              className="card p-6 text-center flex flex-col items-center gap-3"
+              style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '14px' }}
+            >
+              <p style={{ color: '#B91C1C', fontSize: '14px', margin: 0 }}>{loadError}</p>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => loadData(true)}
+              >
+                <RefreshCw size={14} /> Coba Lagi
+              </button>
+            </div>
+          ) : filteredMenu.length === 0 ? (
+            <Empty
+              title="Menu tidak tersedia"
+              text={
+                selectedCategory === 'Semua'
+                  ? 'Belum ada menu aktif yang dapat dipilih.'
+                  : `Belum ada menu aktif pada kategori ${selectedCategory}.`
+              }
+              icon={<UtensilsCrossed />}
+            />
+          ) : (
+            <div className="manual-menu">
+              {filteredMenu.map((m) => (
                 <button
                   type="button"
                   key={m.id}
@@ -235,7 +319,8 @@ export function ManualOrder({
                   </span>
                 </button>
               ))}
-          </div>
+            </div>
+          )}
         </section>
 
         <section className="card">

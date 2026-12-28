@@ -1395,6 +1395,15 @@ function toSlug(name) {
     .replace(/^-+|-+$/g, '');
 }
 
+function isMissingColumnError(error) {
+  const msg = String(error?.message || '');
+  return (
+    error?.code === 'PGRST204' ||
+    /Could not find the .* column/i.test(msg) ||
+    /column .* does not exist/i.test(msg)
+  );
+}
+
 function mapCategoryRow(cat, menuCount = undefined) {
   const isActive =
     typeof cat.is_active === 'boolean'
@@ -1547,12 +1556,29 @@ app.post(
         .select('*')
         .single();
 
+      if (error && isMissingColumnError(error)) {
+        const fallbackInsert = await req.db
+          .from('categories')
+          .insert({ name: cleanName })
+          .select('id, name, created_at')
+          .single();
+        data = fallbackInsert.data;
+        error = fallbackInsert.error;
+      }
+
       if (error && supabaseAdmin) {
-        const adminRes = await supabaseAdmin
+        let adminRes = await supabaseAdmin
           .from('categories')
           .insert(insertPayload)
           .select('*')
           .single();
+        if (adminRes.error && isMissingColumnError(adminRes.error)) {
+          adminRes = await supabaseAdmin
+            .from('categories')
+            .insert({ name: cleanName })
+            .select('id, name, created_at')
+            .single();
+        }
         data = adminRes.data;
         error = adminRes.error;
       }
@@ -1636,13 +1662,32 @@ app.put(
         .select('*')
         .single();
 
+      if (error && isMissingColumnError(error)) {
+        const fallbackUpdate = await req.db
+          .from('categories')
+          .update({ name: cleanName })
+          .eq('id', id)
+          .select('id, name, created_at')
+          .single();
+        data = fallbackUpdate.data;
+        error = fallbackUpdate.error;
+      }
+
       if (error && supabaseAdmin) {
-        const adminRes = await supabaseAdmin
+        let adminRes = await supabaseAdmin
           .from('categories')
           .update(updatePayload)
           .eq('id', id)
           .select('*')
           .single();
+        if (adminRes.error && isMissingColumnError(adminRes.error)) {
+          adminRes = await supabaseAdmin
+            .from('categories')
+            .update({ name: cleanName })
+            .eq('id', id)
+            .select('id, name, created_at')
+            .single();
+        }
         data = adminRes.data;
         error = adminRes.error;
       }
