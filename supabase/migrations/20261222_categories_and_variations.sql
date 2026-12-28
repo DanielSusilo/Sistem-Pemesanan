@@ -56,18 +56,18 @@ create policy categories_select on public.categories
 drop policy if exists categories_cashier_insert on public.categories;
 create policy categories_cashier_insert on public.categories
   for insert to authenticated
-  with check (public.current_user_role() in ('cashier', 'admin'));
+  with check (lower(coalesce(public.current_user_role(), '')) in ('cashier', 'kasir', 'admin'));
 
 drop policy if exists categories_cashier_update on public.categories;
 create policy categories_cashier_update on public.categories
   for update to authenticated
-  using (public.current_user_role() in ('cashier', 'admin'))
-  with check (public.current_user_role() in ('cashier', 'admin'));
+  using (lower(coalesce(public.current_user_role(), '')) in ('cashier', 'kasir', 'admin'))
+  with check (lower(coalesce(public.current_user_role(), '')) in ('cashier', 'kasir', 'admin'));
 
 drop policy if exists categories_cashier_delete on public.categories;
 create policy categories_cashier_delete on public.categories
   for delete to authenticated
-  using (public.current_user_role() in ('cashier', 'admin'));
+  using (lower(coalesce(public.current_user_role(), '')) in ('cashier', 'kasir', 'admin'));
 
 -- 2. TABEL ADDON GROUPS (KELOMPOK VARIASI & ADD ON)
 create table if not exists public.addon_groups (
@@ -92,8 +92,8 @@ create policy addon_groups_select on public.addon_groups
 drop policy if exists addon_groups_cashier_all on public.addon_groups;
 create policy addon_groups_cashier_all on public.addon_groups
   for all to authenticated
-  using (public.current_user_role() in ('cashier', 'admin'))
-  with check (public.current_user_role() in ('cashier', 'admin'));
+  using (lower(coalesce(public.current_user_role(), '')) in ('cashier', 'kasir', 'admin'))
+  with check (lower(coalesce(public.current_user_role(), '')) in ('cashier', 'kasir', 'admin'));
 
 create index if not exists idx_addon_groups_is_active on public.addon_groups(is_active);
 create index if not exists idx_addon_groups_sort_order on public.addon_groups(sort_order);
@@ -127,8 +127,8 @@ create policy addons_select on public.addons
 drop policy if exists addons_cashier_all on public.addons;
 create policy addons_cashier_all on public.addons
   for all to authenticated
-  using (public.current_user_role() in ('cashier', 'admin'))
-  with check (public.current_user_role() in ('cashier', 'admin'));
+  using (lower(coalesce(public.current_user_role(), '')) in ('cashier', 'kasir', 'admin'))
+  with check (lower(coalesce(public.current_user_role(), '')) in ('cashier', 'kasir', 'admin'));
 
 create unique index if not exists idx_addons_group_option_key on public.addons(group_id, option_key);
 create index if not exists idx_addons_group_id on public.addons(group_id);
@@ -150,8 +150,8 @@ create policy menu_addons_select on public.menu_addons
 drop policy if exists menu_addons_cashier_all on public.menu_addons;
 create policy menu_addons_cashier_all on public.menu_addons
   for all to authenticated
-  using (public.current_user_role() in ('cashier', 'admin'))
-  with check (public.current_user_role() in ('cashier', 'admin'));
+  using (lower(coalesce(public.current_user_role(), '')) in ('cashier', 'kasir', 'admin'))
+  with check (lower(coalesce(public.current_user_role(), '')) in ('cashier', 'kasir', 'admin'));
 
 create index if not exists idx_menu_addons_menu_id on public.menu_addons(menu_id);
 create index if not exists idx_menu_addons_addon_id on public.menu_addons(addon_id);
