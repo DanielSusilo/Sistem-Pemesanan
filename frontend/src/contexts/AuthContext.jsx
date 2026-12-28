@@ -163,20 +163,22 @@ export function AuthProvider({ children }) {
 
   const performServerLogoutAudit = useCallback((activeToken, reason) => {
     if (!activeToken) return;
+    const safeReason = typeof reason === 'string' ? reason : 'manual';
     fetch(`${API_BASE_URL}/auth/logout`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${activeToken}`
       },
-      body: JSON.stringify({ reason })
+      body: JSON.stringify({ reason: safeReason })
     }).catch(() => {});
   }, []);
 
   const logout = useCallback(
     (reason = 'manual') => {
+      const safeReason = typeof reason === 'string' ? reason : 'manual';
       const currentToken = readTabToken() || token;
-      performServerLogoutAudit(currentToken, reason);
+      performServerLogoutAudit(currentToken, safeReason);
       verifiedTokenRef.current = null;
       setSessionWarningSec(null);
       clearAllApiCache();
@@ -184,9 +186,12 @@ export function AuthProvider({ children }) {
       setToken(null);
       setProfile(null);
       setAuthError('');
+      if (safeReason === 'manual') {
+        show('Berhasil keluar dari akun.', 'success');
+      }
       navigate('/login', { replace: true });
     },
-    [navigate, performServerLogoutAudit, token]
+    [navigate, performServerLogoutAudit, show, token]
   );
 
   const handleLogin = useCallback(

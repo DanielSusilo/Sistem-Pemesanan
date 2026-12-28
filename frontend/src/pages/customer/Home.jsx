@@ -22,10 +22,16 @@ export function CustomerHome({
   recLoading,
   onToggleLike
 }) {
-  const [menu, setMenu] = useState(() => api.getCached('/menu') || []);
-  const [categories, setCategories] = useState(() => api.getCached('/categories') || []);
-  const [menuLoading, setMenuLoading] = useState(() => !api.getCached('/menu'));
-  const [catLoading, setCatLoading] = useState(() => !api.getCached('/categories'));
+  const [menu, setMenu] = useState(() => {
+    const cached = api.getCached('/menu');
+    return Array.isArray(cached) ? cached : [];
+  });
+  const [categories, setCategories] = useState(() => {
+    const cached = api.getCached('/categories');
+    return Array.isArray(cached) ? cached : [];
+  });
+  const [menuLoading, setMenuLoading] = useState(() => !Array.isArray(api.getCached('/menu')));
+  const [catLoading, setCatLoading] = useState(() => !Array.isArray(api.getCached('/categories')));
   const [homeError, setHomeError] = useState('');
   const [greeting, setGreeting] = useState('Selamat datang');
   const [variationProduct, setVariationProduct] = useState(null);
