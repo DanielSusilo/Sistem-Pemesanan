@@ -6,10 +6,9 @@ const routeImporters = {
   '/pesanan': () => import('../pages/customer/Orders.jsx'),
   '/pengaturan': () => import('../pages/customer/Profile.jsx'),
 
-  // Cashier lazy routes (CashierDashboard is eager)
+  // Cashier lazy routes (CashierDashboard & CashierVariations are eager)
   '/kasir/menu': () => import('../pages/cashier/ManageMenu.jsx'),
   '/kasir/kategori': () => import('../pages/cashier/ManageCategories.jsx'),
-  '/kasir/variasi': () => import('../pages/cashier/ManageVariations.jsx'),
   '/kasir/pesanan': () => import('../pages/cashier/ManageOrders.jsx'),
   '/kasir/manual': () => import('../pages/cashier/ManualOrder.jsx')
 };
@@ -28,7 +27,7 @@ export function prefetchRoute(path) {
 export function prefetchRoleRoutes(role) {
   const paths =
     role === 'cashier'
-      ? ['/kasir/menu', '/kasir/kategori', '/kasir/variasi', '/kasir/pesanan', '/kasir/manual']
+      ? ['/kasir/menu', '/kasir/kategori', '/kasir/pesanan', '/kasir/manual']
       : ['/menu', '/favorit', '/keranjang', '/pesanan', '/pengaturan'];
 
   const run = () => {

@@ -12,9 +12,10 @@ import { AuthPage } from '../pages/auth/AuthPage.jsx';
 import { CustomerLayout } from '../layouts/customer/CustomerLayout.jsx';
 import { CashierLayout } from '../layouts/cashier/CashierLayout.jsx';
 
-// Landing Dashboards (eager so login redirect has zero extra chunk delay)
+// Landing Dashboards & Core Management (eager so navigation never stalls on chunk load)
 import { CustomerHome } from '../pages/customer/Home.jsx';
 import { CashierDashboard } from '../pages/cashier/CashierDashboard.jsx';
+import { CashierVariations } from '../pages/cashier/ManageVariations.jsx';
 
 // Lazy Customer Pages (code-split per route, prefetched in background & on hover)
 const CustomerMenu = lazy(() =>
@@ -39,9 +40,6 @@ const CashierMenu = lazy(() =>
 );
 const CashierCategories = lazy(() =>
   import('../pages/cashier/ManageCategories.jsx').then((m) => ({ default: m.CashierCategories }))
-);
-const CashierVariations = lazy(() =>
-  import('../pages/cashier/ManageVariations.jsx').then((m) => ({ default: m.CashierVariations }))
 );
 const CashierOrders = lazy(() =>
   import('../pages/cashier/ManageOrders.jsx').then((m) => ({ default: m.CashierOrders }))
@@ -230,7 +228,10 @@ function CashierRoutes() {
           <Route path="/cashier/menu" element={<Navigate to="/kasir/menu" replace />} />
           <Route path="/kasir/kategori" element={<CashierCategories api={api} show={show} />} />
           <Route path="/cashier/categories" element={<Navigate to="/kasir/kategori" replace />} />
-          <Route path="/cashier/variasi" element={<CashierVariations api={api} show={show} />} />
+          <Route path="/kasir/variasi" element={<CashierVariations api={api} show={show} />} />
+          <Route path="/kasir/variasi-menu" element={<CashierVariations api={api} show={show} />} />
+          <Route path="/kasir/addon" element={<CashierVariations api={api} show={show} />} />
+          <Route path="/cashier/variasi" element={<Navigate to="/kasir/variasi" replace />} />
           <Route path="/cashier/variations" element={<Navigate to="/kasir/variasi" replace />} />
           <Route path="/kasir/pesanan" element={<CashierOrders api={api} show={show} />} />
           <Route path="/cashier/orders" element={<Navigate to="/kasir/pesanan" replace />} />

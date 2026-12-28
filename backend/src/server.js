@@ -2008,6 +2008,83 @@ app.get(
   }
 );
 
+async function seedDefaultVariationsIfEmpty(client) {
+  const { data: existingGroups, error: countErr } = await client
+    .from('addon_groups')
+    .select('id')
+    .limit(1);
+
+  if (countErr || (existingGroups && existingGroups.length > 0)) {
+    return;
+  }
+
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const seedPath = path.join(currentDir, 'data', 'variations.json');
+  if (!fs.existsSync(seedPath)) return;
+
+  const raw = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+  if (!Array.isArray(raw) || raw.length === 0) return;
+
+  const { data: menuRows } = await client.from('menu').select('id');
+  const validMenuIds = new Set((menuRows || []).map((m) => Number(m.id)));
+
+  for (const g of raw) {
+    const groupId = String(g.id || toSlug(g.name));
+    await client.from('addon_groups').upsert(
+      {
+        id: groupId,
+        name: g.name,
+        description: g.description || '',
+        icon: g.icon || 'layers',
+        selection_type: g.type === 'multiple' ? 'multiple' : 'single',
+        is_required: Boolean(g.required),
+        is_active: g.status !== 'inactive',
+        sort_order: Number(g.sortOrder ?? 1),
+        updated_at: new Date().toISOString()
+      },
+      { onConflict: 'id' }
+    );
+
+    const options = Array.isArray(g.options) ? g.options : [];
+    for (const opt of options) {
+      const optionKey = String(opt.id || toSlug(opt.name));
+      const { data: upsertedOpt } = await client
+        .from('addons')
+        .upsert(
+          {
+            group_id: groupId,
+            option_key: optionKey,
+            name: opt.name,
+            description: opt.desc || '',
+            price: Math.max(0, Number(opt.price || 0)),
+            icon: opt.icon || 'sparkles',
+            image_url: opt.image_url || null,
+            group_type: groupId,
+            is_active: opt.status !== 'inactive',
+            sort_order: Number(opt.sortOrder ?? 1),
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: 'group_id,option_key' }
+        )
+        .select('id')
+        .maybeSingle();
+
+      const addonDbId = upsertedOpt?.id;
+      const productIds = Array.isArray(opt.productIds)
+        ? opt.productIds.map(Number).filter((id) => validMenuIds.has(id))
+        : [];
+      if (addonDbId && productIds.length > 0) {
+        await client
+          .from('menu_addons')
+          .upsert(
+            productIds.map((menuId) => ({ menu_id: menuId, addon_id: addonDbId })),
+            { onConflict: 'menu_id,addon_id' }
+          );
+      }
+    }
+  }
+}
+
 // Cashier: get all variations
 app.get(
   '/api/cashier/variations',
@@ -2015,6 +2092,9 @@ app.get(
   allow('cashier'),
   async (req, res) => {
     try {
+      await seedDefaultVariationsIfEmpty(supabaseAdmin || req.db).catch((e) => {
+        console.warn('Seed variations warning:', e.message);
+      });
       const allGroups = await fetchVariationGroupsFromDb(req.db);
       res.json(allGroups);
     } catch (err) {
