@@ -758,15 +758,49 @@ label {
   border-radius: 12px;
 }
 
+.icon-picker-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.icon-picker-tab {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #E5E7EB;
+  background: #FFFFFF;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.icon-picker-tab:hover {
+  border-color: #FDBA74;
+  background: #FFF7ED;
+  color: #EA580C;
+}
+
+.icon-picker-tab.active {
+  border-color: #F97316;
+  background: #F97316;
+  color: #FFFFFF;
+}
+
 .icon-picker-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   gap: 8px;
 }
 
 @media (max-width: 768px) {
   .icon-picker-grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
   }
 }
 
