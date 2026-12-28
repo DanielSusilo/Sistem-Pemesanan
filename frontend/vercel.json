@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!api/|assets/|logo-dapoersari\\.png|favicon-dapoersari\\.png).*)",
       "destination": "/index.html"
     }
   ]

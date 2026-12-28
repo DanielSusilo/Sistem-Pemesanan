@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useState, useEffect, useCallback } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.js';
 import { useNotification } from '../contexts/NotificationContext.jsx';
 import { PageTransitionFallback } from '../components/shared/Skeletons.jsx';
@@ -197,7 +197,25 @@ function CustomerRoutes() {
             }
           />
           <Route path="/customer/profile" element={<Navigate to="/pengaturan" replace />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="/login" element={<Navigate to="/" replace />} />
+          <Route path="/register" element={<Navigate to="/" replace />} />
+          <Route
+            path="*"
+            element={
+              <div className="loading-screen" style={{ minHeight: '60vh' }}>
+                <div className="card p-6 text-center" style={{ maxWidth: '420px', width: '90%' }}>
+                  <span className="eyebrow">404</span>
+                  <h2 className="heading" style={{ margin: '4px 0 8px' }}>Halaman Tidak Ditemukan</h2>
+                  <p className="text-body text-muted" style={{ marginBottom: '16px' }}>
+                    Alamat halaman yang Anda buka tidak tersedia atau telah dipindahkan.
+                  </p>
+                  <Link to="/" className="btn btn-primary">
+                    Kembali ke Beranda
+                  </Link>
+                </div>
+              </div>
+            }
+          />
         </Routes>
       </Suspense>
     </CustomerLayout>
@@ -237,7 +255,25 @@ function CashierRoutes() {
           <Route path="/cashier/orders" element={<Navigate to="/kasir/pesanan" replace />} />
           <Route path="/kasir/manual" element={<ManualOrder api={api} show={show} />} />
           <Route path="/cashier/manual-order" element={<Navigate to="/kasir/manual" replace />} />
-          <Route path="*" element={<Navigate to="/kasir" replace />} />
+          <Route path="/login" element={<Navigate to="/kasir" replace />} />
+          <Route path="/register" element={<Navigate to="/kasir" replace />} />
+          <Route
+            path="*"
+            element={
+              <div className="loading-screen" style={{ minHeight: '60vh' }}>
+                <div className="card p-6 text-center" style={{ maxWidth: '420px', width: '90%' }}>
+                  <span className="eyebrow">404</span>
+                  <h2 className="heading" style={{ margin: '4px 0 8px' }}>Halaman Tidak Ditemukan</h2>
+                  <p className="text-body text-muted" style={{ marginBottom: '16px' }}>
+                    Alamat halaman kasir yang Anda buka tidak tersedia.
+                  </p>
+                  <Link to="/kasir" className="btn btn-primary">
+                    Kembali ke Dashboard Kasir
+                  </Link>
+                </div>
+              </div>
+            }
+          />
         </Routes>
       </Suspense>
     </CashierLayout>
