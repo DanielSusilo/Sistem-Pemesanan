@@ -256,7 +256,7 @@ export function CustomerBottomNav() {
   );
 }
 
-export function CustomerLayout({ profile, logout, children }) {
+export const CustomerLayout = React.memo(function CustomerLayout({ profile, logout, children }) {
   return (
     <div className="customer-store-layout">
       <CustomerStoreSidebar profile={profile} logout={logout} />
@@ -267,4 +267,4 @@ export function CustomerLayout({ profile, logout, children }) {
       <CustomerBottomNav />
     </div>
   );
-}
+});

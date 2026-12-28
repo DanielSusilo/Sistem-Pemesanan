@@ -526,11 +526,32 @@ label {
    CUSTOMER MOBILE BRAND
 ========================================================= */
 .customer-mobile-brand { display: none; align-items: center; gap: 9px; }
-.mobile-brand-logo-box { width: 38px; height: 38px; border-radius: var(--radius-sm); padding: 4px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
-.mobile-brand-logo { width: 100%; height: 100%; object-fit: contain; }
+.mobile-brand-logo-box { width: 38px; height: 38px; min-width: 38px; border-radius: var(--radius-sm); padding: 4px; background: #FFFFFF !important; border: 1px solid #E5E7EB; overflow: hidden; forced-color-adjust: none; }
+.mobile-brand-logo { width: 100%; height: 100%; object-fit: contain; display: block; filter: none !important; opacity: 1 !important; visibility: visible !important; }
 .mobile-brand-text strong { font-family: var(--font-heading); font-size: 13px; font-weight: 800; display: block; }
 .mobile-brand-text span { font-size: 11px; color: var(--muted); display: block; }
 @media (max-width: 1023px) { .customer-mobile-brand { display: flex; } }
+
+@media (prefers-color-scheme: dark) {
+  .brand-logo-box,
+  .cashier-mobile-logo-box,
+  .mobile-brand-logo-box {
+    background: #FFFFFF !important;
+  }
+  .brand-logo-image,
+  .brand-logo,
+  .cashier-mobile-logo-image,
+  .mobile-brand-logo {
+    filter: none !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+  }
+  .sidebar .brand-app-name strong,
+  .cashier-sidebar .brand-app-name strong,
+  .customer-sidebar .brand-app-name strong {
+    color: #FFFFFF !important;
+  }
+}
 
 /* =========================================================
    SEARCH

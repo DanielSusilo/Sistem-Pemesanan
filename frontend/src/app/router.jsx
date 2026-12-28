@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.js';
 import { useNotification } from '../contexts/NotificationContext.jsx';
 import { PageTransitionFallback } from '../components/shared/Skeletons.jsx';
+import { prefetchRoleRoutes } from '../utils/routePrefetch.js';
 
 // Auth (eager for fast initial login screen)
 import { AuthPage } from '../pages/auth/AuthPage.jsx';
@@ -11,10 +12,11 @@ import { AuthPage } from '../pages/auth/AuthPage.jsx';
 import { CustomerLayout } from '../layouts/customer/CustomerLayout.jsx';
 import { CashierLayout } from '../layouts/cashier/CashierLayout.jsx';
 
-// Lazy Customer Pages (code-split per route, prefetched on sidebar hover)
-const CustomerHome = lazy(() =>
-  import('../pages/customer/Home.jsx').then((m) => ({ default: m.CustomerHome }))
-);
+// Landing Dashboards (eager so login redirect has zero extra chunk delay)
+import { CustomerHome } from '../pages/customer/Home.jsx';
+import { CashierDashboard } from '../pages/cashier/CashierDashboard.jsx';
+
+// Lazy Customer Pages (code-split per route, prefetched in background & on hover)
 const CustomerMenu = lazy(() =>
   import('../pages/customer/Menu.jsx').then((m) => ({ default: m.CustomerMenu }))
 );
@@ -31,10 +33,7 @@ const SettingsPage = lazy(() =>
   import('../pages/customer/Profile.jsx').then((m) => ({ default: m.SettingsPage }))
 );
 
-// Lazy Cashier Pages (code-split per route, prefetched on sidebar hover)
-const CashierDashboard = lazy(() =>
-  import('../pages/cashier/CashierDashboard.jsx').then((m) => ({ default: m.CashierDashboard }))
-);
+// Lazy Cashier Pages (code-split per route, prefetched in background & on hover)
 const CashierMenu = lazy(() =>
   import('../pages/cashier/ManageMenu.jsx').then((m) => ({ default: m.CashierMenu }))
 );
@@ -84,6 +83,7 @@ function CustomerRoutes() {
 
   useEffect(() => {
     refreshRecommendations();
+    prefetchRoleRoutes('customer');
   }, [refreshRecommendations]);
 
   const toggleLike = async (menuId) => {
@@ -209,6 +209,16 @@ function CustomerRoutes() {
 function CashierRoutes() {
   const { api, profile, logout } = useAuth();
   const { show } = useNotification();
+
+  useEffect(() => {
+    prefetchRoleRoutes('cashier');
+    // Warm core cashier data in background so sidebar switches feel instant
+    const timer = setTimeout(() => {
+      api.swr('/cashier/categories').catch(() => {});
+      api.swr('/cashier/menu').catch(() => {});
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [api]);
 
   return (
     <CashierLayout profile={profile} logout={logout}>

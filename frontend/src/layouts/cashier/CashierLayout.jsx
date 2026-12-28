@@ -53,7 +53,7 @@ export function CashierHeader({ profile }) {
   );
 }
 
-export function CashierLayout({ profile, logout, children }) {
+export const CashierLayout = React.memo(function CashierLayout({ profile, logout, children }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const closeMenu = () => setMenuOpen(false);
@@ -140,4 +140,4 @@ export function CashierLayout({ profile, logout, children }) {
       </main>
     </div>
   );
-}
+});
