@@ -3,6 +3,20 @@
 -- Aman dijalankan berulang kali (idempotent, tanpa menghapus data existing)
 -- =========================================================
 
+-- 0. PASTIKAN HELPER ROLE TERSEDIA & AMAN (SECURITY DEFINER)
+create or replace function public.current_user_role()
+returns text
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select role from public.profiles where id = auth.uid() limit 1;
+$$;
+
+revoke all on function public.current_user_role() from public;
+grant execute on function public.current_user_role() to authenticated;
+
 -- 1. PERBAIKAN TABEL CATEGORIES
 alter table public.categories add column if not exists slug text;
 alter table public.categories add column if not exists icon text not null default 'utensils';
@@ -42,18 +56,18 @@ create policy categories_select on public.categories
 drop policy if exists categories_cashier_insert on public.categories;
 create policy categories_cashier_insert on public.categories
   for insert to authenticated
-  with check (public.current_user_role() = 'cashier');
+  with check (public.current_user_role() in ('cashier', 'admin'));
 
 drop policy if exists categories_cashier_update on public.categories;
 create policy categories_cashier_update on public.categories
   for update to authenticated
-  using (public.current_user_role() = 'cashier')
-  with check (public.current_user_role() = 'cashier');
+  using (public.current_user_role() in ('cashier', 'admin'))
+  with check (public.current_user_role() in ('cashier', 'admin'));
 
 drop policy if exists categories_cashier_delete on public.categories;
 create policy categories_cashier_delete on public.categories
   for delete to authenticated
-  using (public.current_user_role() = 'cashier');
+  using (public.current_user_role() in ('cashier', 'admin'));
 
 -- 2. TABEL ADDON GROUPS (KELOMPOK VARIASI & ADD ON)
 create table if not exists public.addon_groups (
@@ -78,8 +92,8 @@ create policy addon_groups_select on public.addon_groups
 drop policy if exists addon_groups_cashier_all on public.addon_groups;
 create policy addon_groups_cashier_all on public.addon_groups
   for all to authenticated
-  using (public.current_user_role() = 'cashier')
-  with check (public.current_user_role() = 'cashier');
+  using (public.current_user_role() in ('cashier', 'admin'))
+  with check (public.current_user_role() in ('cashier', 'admin'));
 
 create index if not exists idx_addon_groups_is_active on public.addon_groups(is_active);
 create index if not exists idx_addon_groups_sort_order on public.addon_groups(sort_order);
@@ -113,8 +127,8 @@ create policy addons_select on public.addons
 drop policy if exists addons_cashier_all on public.addons;
 create policy addons_cashier_all on public.addons
   for all to authenticated
-  using (public.current_user_role() = 'cashier')
-  with check (public.current_user_role() = 'cashier');
+  using (public.current_user_role() in ('cashier', 'admin'))
+  with check (public.current_user_role() in ('cashier', 'admin'));
 
 create unique index if not exists idx_addons_group_option_key on public.addons(group_id, option_key);
 create index if not exists idx_addons_group_id on public.addons(group_id);
@@ -136,8 +150,8 @@ create policy menu_addons_select on public.menu_addons
 drop policy if exists menu_addons_cashier_all on public.menu_addons;
 create policy menu_addons_cashier_all on public.menu_addons
   for all to authenticated
-  using (public.current_user_role() = 'cashier')
-  with check (public.current_user_role() = 'cashier');
+  using (public.current_user_role() in ('cashier', 'admin'))
+  with check (public.current_user_role() in ('cashier', 'admin'));
 
 create index if not exists idx_menu_addons_menu_id on public.menu_addons(menu_id);
 create index if not exists idx_menu_addons_addon_id on public.menu_addons(addon_id);
