@@ -639,7 +639,6 @@ label {
   .checkout-layout { grid-template-columns: 1fr; }
   .settings-grid { grid-template-columns: 1fr; }
   .manager-grid { grid-template-columns: 1fr; }
-  .manual-grid { grid-template-columns: 1fr; }
   .cashier-hero { padding: 20px; flex-direction: column; text-align: center; gap: 16px; }
   .cashier-hero svg { display: none; }
   .order-board { grid-template-columns: 1fr; }

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { MapPin, Minus, Plus, ShoppingBag, Trash2, WalletCards } from 'lucide-react';
+import { Check, Minus, Pencil, Plus, ShoppingBag, Trash2, User, WalletCards } from 'lucide-react';
 import { VariationModal, CustomizationSummary } from '../../VariationModal.jsx';
 import { PageHeader } from '../../components/shared/PageHeader.jsx';
 import { Empty } from '../../components/shared/EmptyState.jsx';
@@ -167,197 +167,224 @@ export function CustomerCart({ api, profile, show }) {
   };
 
   const editEntry = editKey ? entries.find((e) => e.key === editKey) : null;
+  const totalItemsCount = entries.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
     <>
-      <div className="flex flex-col p-6 gap-6">
+      <div className="flex flex-col p-4 md:p-6 gap-5" style={{ maxWidth: '920px', width: '100%', margin: '0 auto' }}>
         <PageHeader
-          eyebrow="KERANJANG & CHECKOUT"
-          title="Checkout Pesanan"
-          description="Cek pilihan variasi, atur pembayaran, dan kirim pesanan."
+          eyebrow="PEMESANAN"
+          title="Keranjang dan Checkout"
+          description="Periksa produk pilihan Anda, tambahkan catatan, pilih metode pembayaran, lalu checkout."
         />
 
-        <div className="checkout-layout">
-          <section className="card">
-            <div className="card-header">
-              <div>
-                <span className="eyebrow">YOUR ORDER</span>
-                <h3>Keranjang</h3>
+        {/* 1. DETAIL PELANGGAN RINGKAS */}
+        <section className="card p-4 md:p-5" style={{ background: '#FFFFFF' }}>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                style={{
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: '10px',
+                  background: '#FFF7ED',
+                  color: '#F97316',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <User size={18} />
               </div>
-              <span className="count-badge">
-                {entries.reduce((sum, item) => sum + item.quantity, 0)} item
-              </span>
+              <div style={{ minWidth: 0 }}>
+                <span className="eyebrow" style={{ fontSize: '10.5px', display: 'block' }}>
+                  DETAIL PELANGGAN
+                </span>
+                <strong style={{ fontSize: '15px', color: '#111827', display: 'block' }}>
+                  {profile?.full_name || 'Nama belum diisi'}
+                </strong>
+                <span style={{ fontSize: '13px', color: '#64748B', display: 'block' }}>
+                  {profile?.phone || 'Nomor telepon belum diisi'}
+                </span>
+              </div>
             </div>
 
-            {entries.length ? (
-              <div className="cart-list">
-                {entries.map((item) => {
-                  const itemTotal =
-                    item.totalPrice > 0 ? item.totalPrice : Number(item.menu.price) * item.quantity;
+            <Link
+              to="/pengaturan"
+              className="btn btn-secondary"
+              style={{ padding: '7px 14px', fontSize: '12.5px', flexShrink: 0 }}
+            >
+              <Pencil size={13} /> Ubah
+            </Link>
+          </div>
+        </section>
 
-                  return (
-                    <div className="cart-row" key={item.key}>
-                      <div className="cart-image">
-                        {item.menu.image_url ? (
-                          <img src={item.menu.image_url} alt={item.menu.name} />
-                        ) : (
-                          '🍗'
-                        )}
-                      </div>
+        {/* 2. DAFTAR KERANJANG (BAGIAN UTAMA) */}
+        <section className="card p-4 md:p-5" style={{ background: '#FFFFFF' }}>
+          <div className="card-header">
+            <div>
+              <span className="eyebrow">DAFTAR PESANAN</span>
+              <h3>Produk Dipilih</h3>
+            </div>
+            <span className="count-badge">{totalItemsCount} item</span>
+          </div>
 
-                      <div className="cart-row-var">
-                        <strong>{item.menu.name}</strong>
-                        <span className="cart-unit-price-inline">{money(item.menu.price)} / item</span>
+          {entries.length ? (
+            <div className="cart-list">
+              {entries.map((item) => {
+                const itemTotal =
+                  item.totalPrice > 0 ? item.totalPrice : Number(item.menu.price) * item.quantity;
 
-                        <CustomizationSummary
-                          spiceLevel={item.spiceLevel}
-                          toppings={item.toppings}
-                          addOns={item.addOns}
-                          sideMenu={item.sideMenu}
-                          selectedOptions={item.selectedOptions}
-                          notes={item.notes}
-                        />
+                return (
+                  <div className="cart-row" key={item.key}>
+                    <div className="cart-image">
+                      {item.menu.image_url ? (
+                        <img src={item.menu.image_url} alt={item.menu.name} />
+                      ) : (
+                        '🍗'
+                      )}
+                    </div>
 
-                        <button
-                          type="button"
-                          className="cart-edit-btn"
-                          onClick={() => setEditKey(item.key)}
-                        >
-                          Edit Variasi
-                        </button>
-                      </div>
+                    <div className="cart-row-var">
+                      <strong>{item.menu.name}</strong>
+                      <span className="cart-unit-price-inline">{money(item.menu.price)} / item</span>
 
-                      <div className="qty-controls">
-                        <button type="button" onClick={() => updateQty(item.key, -1)}>
-                          <Minus size={13} />
-                        </button>
-                        <b>{item.quantity}</b>
-                        <button type="button" onClick={() => updateQty(item.key, 1)}>
-                          <Plus size={13} />
-                        </button>
-                      </div>
-
-                      <div className="cart-item-price">{money(itemTotal)}</div>
+                      <CustomizationSummary
+                        spiceLevel={item.spiceLevel}
+                        toppings={item.toppings}
+                        addOns={item.addOns}
+                        sideMenu={item.sideMenu}
+                        selectedOptions={item.selectedOptions}
+                        notes={item.notes}
+                      />
 
                       <button
                         type="button"
-                        className="icon-danger"
-                        onClick={() => removeItem(item.key)}
+                        className="cart-edit-btn"
+                        onClick={() => setEditKey(item.key)}
                       >
-                        <Trash2 size={15} />
+                        Edit Variasi
                       </button>
                     </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <Empty
-                title="Keranjang kosong"
-                text="Pilih menu dan tentukan variasi untuk mulai membuat pesanan."
-                icon={<ShoppingBag size={27} />}
-              />
-            )}
-          </section>
 
-          <aside className="card checkout-side">
-            <span className="eyebrow">CUSTOMER DETAILS</span>
-            <h3>Detail Pesanan</h3>
+                    <div className="qty-controls">
+                      <button type="button" onClick={() => updateQty(item.key, -1)} aria-label="Kurangi jumlah">
+                        <Minus size={13} />
+                      </button>
+                      <b>{item.quantity}</b>
+                      <button type="button" onClick={() => updateQty(item.key, 1)} aria-label="Tambah jumlah">
+                        <Plus size={13} />
+                      </button>
+                    </div>
 
-            <div className="form-stack">
-              <div className="checkout-profile-box">
-                <div className="checkout-profile-head">
-                  <div>
-                    <span className="eyebrow">DATA PELANGGAN</span>
-                    <h4>Informasi Pengiriman</h4>
-                  </div>
-                  <Link to="/pengaturan" className="profile-edit-link">Ubah</Link>
-                </div>
+                    <div className="cart-item-price">{money(itemTotal)}</div>
 
-                <div className="checkout-profile-row">
-                  <strong>{profile.full_name || 'Belum diisi'}</strong>
-                  <span>Nama pelanggan</span>
-                </div>
-                <div className="checkout-profile-row">
-                  <strong>{profile.phone || 'Belum diisi'}</strong>
-                  <span>Nomor telepon</span>
-                </div>
-                <div className="checkout-profile-row">
-                  <strong>{profile.address || 'Belum diisi'}</strong>
-                  <span>Alamat</span>
-                </div>
-
-                <div className="checkout-location">
-                  <MapPin size={15} />
-                  <div>
-                    <strong>Lokasi Pemesan</strong>
-                    <span>
-                      {profile.latitude !== null &&
-                      profile.latitude !== undefined &&
-                      profile.longitude !== null &&
-                      profile.longitude !== undefined
-                        ? `${Number(profile.latitude).toFixed(6)}, ${Number(profile.longitude).toFixed(6)}`
-                        : 'Lokasi belum ditentukan'}
-                    </span>
-                    {profile.latitude !== null &&
-                      profile.latitude !== undefined &&
-                      profile.longitude !== null &&
-                      profile.longitude !== undefined && (
-                        <a
-                          href={`https://www.google.com/maps?q=${profile.latitude},${profile.longitude}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Lihat titik di Google Maps
-                        </a>
-                      )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="order-note-field">
-                <label>Catatan Umum Pesanan</label>
-                <textarea
-                  rows="3"
-                  value={orderNotes}
-                  onChange={(e) => setOrderNotes(e.target.value)}
-                  placeholder="Contoh: antar ke pintu, hubungi sebelum tiba..."
-                  maxLength={300}
-                />
-                <small>Catatan tambahan untuk keseluruhan pesanan.</small>
-              </div>
-
-              <div>
-                <span className="form-caption">Metode Pembayaran</span>
-                <div className="payment-grid">
-                  {['cash', 'qris', 'transfer'].map((method) => (
                     <button
                       type="button"
-                      key={method}
-                      className={paymentMethod === method ? 'selected' : ''}
-                      onClick={() => setPaymentMethod(method)}
+                      className="icon-danger"
+                      onClick={() => removeItem(item.key)}
+                      aria-label={`Hapus ${item.menu.name}`}
                     >
-                      <WalletCards size={15} />
-                      {method === 'cash' ? 'CASH' : method === 'qris' ? 'QRIS' : 'TRANSFER'}
+                      <Trash2 size={15} />
                     </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="summary-box">
-                <span>Total Pesanan</span>
-                <strong>{money(total)}</strong>
-              </div>
-
-              <button
-                className="btn btn-primary full"
-                onClick={checkout}
-                disabled={submitting || !entries.length}
-              >
-                {submitting ? 'Mengirim...' : 'Checkout Pesanan'}
-              </button>
+                  </div>
+                );
+              })}
             </div>
-          </aside>
-        </div>
+          ) : (
+            <Empty
+              title="Keranjang kosong"
+              text="Pilih menu dan tentukan variasi untuk mulai membuat pesanan."
+              icon={<ShoppingBag size={27} />}
+            />
+          )}
+        </section>
+
+        {/* 3. CATATAN PEMESANAN */}
+        <section className="card p-4 md:p-5" style={{ background: '#FFFFFF' }}>
+          <div className="order-note-field">
+            <label htmlFor="cart-order-notes" style={{ fontSize: '15px', fontWeight: 700, color: '#111827' }}>
+              Catatan Pemesanan
+            </label>
+            <textarea
+              id="cart-order-notes"
+              rows="3"
+              value={orderNotes}
+              onChange={(e) => setOrderNotes(e.target.value)}
+              placeholder="Tulis catatan tambahan untuk pesanan Anda..."
+              maxLength={300}
+            />
+            <small>Opsional — contoh: sambal dipisah, jangan terlalu pedas, tanpa bawang.</small>
+          </div>
+        </section>
+
+        {/* 4. METODE PEMBAYARAN */}
+        <section className="card p-4 md:p-5 flex flex-col gap-3" style={{ background: '#FFFFFF' }}>
+          <div>
+            <span className="eyebrow" style={{ fontSize: '10.5px' }}>PEMBAYARAN</span>
+            <h3 style={{ margin: '2px 0 0', fontSize: '16px' }}>Metode Pembayaran</h3>
+          </div>
+          <div className="payment-grid">
+            {[
+              { id: 'cash', label: 'CASH', desc: 'Bayar tunai di kasir' },
+              { id: 'qris', label: 'QRIS', desc: 'Scan QRIS instan' },
+              { id: 'transfer', label: 'TRANSFER', desc: 'Transfer bank' }
+            ].map((m) => {
+              const isSelected = paymentMethod === m.id;
+              return (
+                <button
+                  type="button"
+                  key={m.id}
+                  className={isSelected ? 'selected' : ''}
+                  onClick={() => setPaymentMethod(m.id)}
+                  aria-pressed={isSelected}
+                  style={{ justifyContent: 'space-between', padding: '12px 14px' }}
+                >
+                  <span className="flex items-center gap-2">
+                    <WalletCards size={16} />
+                    <span>{m.label}</span>
+                  </span>
+                  {isSelected && <Check size={15} />}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 5. RINGKASAN PEMBAYARAN & TOMBOL CHECKOUT */}
+        <section className="card p-4 md:p-5 flex flex-col gap-4" style={{ background: '#FFFFFF' }}>
+          <div>
+            <span className="eyebrow" style={{ fontSize: '10.5px' }}>RINGKASAN</span>
+            <h3 style={{ margin: '2px 0 0', fontSize: '16px' }}>Ringkasan Pembayaran</h3>
+          </div>
+
+          <div className="flex flex-col gap-2" style={{ fontSize: '14px', color: '#475569' }}>
+            <div className="flex items-center justify-between">
+              <span>Subtotal Pesanan ({totalItemsCount} item)</span>
+              <strong style={{ color: '#111827' }}>{money(total)}</strong>
+            </div>
+            <div className="flex items-center justify-between">
+              <span>Biaya Tambahan</span>
+              <span style={{ color: '#16A34A', fontWeight: 600 }}>Gratis</span>
+            </div>
+          </div>
+
+          <div className="summary-box">
+            <span>Total Pembayaran</span>
+            <strong>{money(total)}</strong>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary full"
+            style={{ minHeight: '50px', fontSize: '15px', fontWeight: 700 }}
+            onClick={checkout}
+            disabled={submitting || !entries.length}
+          >
+            {submitting ? 'Memproses Pesanan...' : 'Checkout Pesanan'}
+          </button>
+        </section>
       </div>
 
       {editKey && editEntry && (
