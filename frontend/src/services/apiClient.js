@@ -5,7 +5,24 @@ import {
   clearTabSession
 } from '../sessionAuth.js';
 
-export const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
+function resolveApiBaseUrl() {
+  const configured = String(import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  if (!configured) return '/api';
+
+  // Production safety guard: jangan pernah mengizinkan domain non-localhost memanggil localhost/127.0.0.1
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    const isLocalBrowser = host === 'localhost' || host === '127.0.0.1';
+    const pointsToLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(configured);
+    if (!isLocalBrowser && pointsToLocalhost) {
+      return '/api';
+    }
+  }
+
+  return configured;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
