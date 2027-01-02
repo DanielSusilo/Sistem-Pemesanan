@@ -240,6 +240,7 @@ function CashierRoutes() {
     <CashierLayout profile={profile} logout={logout}>
       <Suspense fallback={<PageTransitionFallback />}>
         <Routes>
+          <Route path="/" element={<Navigate to="/kasir" replace />} />
           <Route path="/kasir" element={<CashierDashboard api={api} show={show} />} />
           <Route path="/cashier" element={<Navigate to="/kasir" replace />} />
           <Route path="/kasir/menu" element={<CashierMenu api={api} show={show} />} />
